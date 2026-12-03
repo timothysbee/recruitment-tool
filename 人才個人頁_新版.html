@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script id="v518head">
+/* v518（12/3，Tim 488）：人選「限閱」——HR 指定誰看得到這個人；其他人在人才庫、總覽、職缺頁都看不到（跟著人走，以 Email 認人）
+   這一段放在頁面最前面：讀應徵資料、人才庫資料時，把目前身分看不到的限閱人選拿掉；寫回去時原樣補回，不會被弄丟
+   各頁各放一份（專案慣例），改一邊要全部一起改 */
+(function(){
+  if(window.__v518) return; window.__v518 = true;
+  const RK = "demo_restricted_people", S = Storage.prototype, gi = S.getItem, si = S.setItem;
+  const KEYS = { demo_candidates:1, demo_talent_pool:1 };
+  const me = () => { try{ return gi.call(localStorage, "demo_current_identity") || ""; }catch(e){ return ""; } };
+  const em = x => String(x || "").trim().toLowerCase();
+  window.v518Map = function(){ try{ return JSON.parse(gi.call(localStorage, RK) || "{}") || {}; }catch(e){ return {}; } };
+  window.v518Save = function(m){ si.call(localStorage, RK, JSON.stringify(m)); };
+  window.v518RawGet = function(k){ return gi.call(localStorage, k); };   // 不經過限閱過濾的原始資料（只給程式內部、測試用）
+  window.v518Rule = function(rec, m){
+    if(!rec) return null; m = m || v518Map();
+    const e = em(rec.email); if(e && m[e] && m[e].on) return m[e];
+    for(const k in m){ const r = m[k]; if(r && r.on && Array.isArray(r.ids) && rec.id != null && r.ids.map(String).includes(String(rec.id))) return r; }
+    return null;
+  };
+  window.v518CanSee = function(rec, who, m){ const r = v518Rule(rec, m); if(!r) return true; const n = who || me(); return !!n && (r.viewers || []).includes(n); };
+  const hidden = (L, m) => L.filter(r => r && !v518CanSee(r, null, m));
+  S.getItem = function(k){
+    const v = gi.call(this, k);
+    if(!KEYS[k] || this !== window.localStorage || !v) return v;
+    try{ const m = v518Map(); if(!Object.keys(m).length) return v; const L = JSON.parse(v); if(!Array.isArray(L)) return v;
+      const out = L.filter(r => !r || v518CanSee(r, null, m)); return out.length === L.length ? v : JSON.stringify(out); }catch(e){ return v; }
+  };
+  S.setItem = function(k, val){
+    if(KEYS[k] && this === window.localStorage){
+      try{ const m = v518Map(); if(Object.keys(m).length){ const prev = JSON.parse(gi.call(this, k) || "[]") || [], hid = hidden(prev, m);
+        if(hid.length){ const L = JSON.parse(val); if(Array.isArray(L)){ const have = new Set(L.map(r => r && String(r.id))); hid.forEach(h => { if(!have.has(String(h.id))) L.push(h); }); val = JSON.stringify(L); } } } }catch(e){}
+    }
+    return si.call(this, k, val);
+  };
+  // 這張職缺有幾位限閱人選是目前身分看不到的（職缺頁顯示「另有 N 位限閱人選」）
+  window.v518HiddenCount = function(reqNo){ try{ const m = v518Map(); if(!Object.keys(m).length) return 0; const L = JSON.parse(gi.call(localStorage, "demo_candidates") || "[]") || []; return L.filter(c => c && String(c.reqNo) === String(reqNo) && c.status !== "deleted" && !v518CanSee(c, null, m)).length; }catch(e){ return 0; } };
+})();
+</script>
+<script id="c136js">
+/* ===== CH-136（11/18，Tim：應徵者上傳的作答檔主管打不開）=====
+   原因：示範系統把檔案內容（題目檔、作答檔、掃描檔、成績單…）整個存在瀏覽器的小倉庫（約 5 MB，所有頁面共用），幾個檔案就滿了
+   修法：檔案內容改存瀏覽器的大倉庫（IndexedDB，空間大很多）；小倉庫裡只留一個編號「idb:f…」
+   ・存：任何頁面存資料時，超過 4 KB 的檔案內容自動搬到大倉庫、換成編號（各頁原本的程式不用改）
+   ・讀：大倉庫載好後，讀資料時編號自動換回檔案內容；還沒載好時，點連結／圖片會自己去大倉庫拿
+   ・舊資料：打開任何一頁時，小倉庫裡原本的檔案內容自動搬過去，空出空間（搬完才換成編號，不會掉資料）
+   放在每一頁最前面，要比其他程式早。各頁同一份 */
+(function(){
+  if(window.__c136) return; window.__c136 = true;
+  const SP = Storage.prototype, rawSet = SP.setItem, rawGet = SP.getItem;
+  const TK = /idb:f[0-9a-z]{6,}/g;
+  // 找出字串裡超過 4 KB 的 base64 檔案內容（不用正規式，檔案很大時正規式會當掉）
+  function swap(str, fn){
+    let out = "", pos = 0;
+    for(;;){
+      const i = str.indexOf("data:", pos); if(i < 0) break;
+      const c = str.indexOf(",", i), head = c > 0 ? str.slice(i, c) : "";
+      if(c < 0 || c - i > 120 || head.indexOf('"') >= 0 || head.indexOf(";base64") < 0){ out += str.slice(pos, i + 5); pos = i + 5; continue; }
+      let e = str.indexOf('"', c); if(e < 0) e = str.length;
+      if(e - c < 4000){ out += str.slice(pos, e); pos = e; continue; }
+      out += str.slice(pos, i) + fn(str.slice(i, e)); pos = e;
+    }
+    return pos ? out + str.slice(pos) : str;
+  }
+  const cache = new Map(), byStr = new Map(), saved = new Set();
+  let db = null, ready = false; const waiters = [];
+  function h(s){ let a = 0x811c9dc5, b = 0x01000193 ^ s.length; for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) + (i & 255); } return "f" + (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function put(id, s){ if(saved.has(id) || !db) return null; try{ const tx = db.transaction("f", "readwrite"); tx.objectStore("f").put(s, id); saved.add(id); return tx; }catch(e){ return null; } }
+  function pending(){ return [...cache.keys()].filter(id => !saved.has(id)); }
+  function extract(str){
+    if(typeof str !== "string" || str.length < 4000 || str.indexOf("data:") < 0) return str;
+    return swap(str, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } if(!cache.has(id)) cache.set(id, m); put(id, m); return id; });
+  }
+  function hydrate(str){ if(typeof str !== "string" || str.indexOf("idb:f") < 0) return str; return str.replace(TK, t => cache.get(t) || t); }
+  SP.setItem = function(k, v){ if(this === window.localStorage){ try{ v = extract(String(v)); }catch(e){} } return rawSet.call(this, k, v); };
+  SP.getItem = function(k){ const v = rawGet.call(this, k); if(this === window.localStorage && v){ try{ return hydrate(v); }catch(e){} } return v; };
+  // 拿檔案內容（還沒載好就直接去大倉庫拿）
+  function get(t){ return new Promise(res => { if(!t || String(t).indexOf("idb:f") !== 0) return res(t); if(cache.has(t)) return res(cache.get(t)); if(!db) return waiters.push(() => res(cache.get(t) || t));
+    try{ const rq = db.transaction("f").objectStore("f").get(t); rq.onsuccess = () => { if(rq.result){ cache.set(t, rq.result); byStr.set(rq.result, t); saved.add(t); } res(rq.result || t); }; rq.onerror = () => res(t); }catch(e){ res(t); } }); }
+  window.c136Get = get; window.c136Ready = () => ready;
+  // 畫面上還是編號的連結、圖片：換成真的內容
+  function fixEl(el){ ["src","href"].forEach(a => { const v = el.getAttribute && el.getAttribute(a); if(v && v.indexOf("idb:f") === 0 && cache.has(v)) el.setAttribute(a, cache.get(v)); }); }
+  function fixAll(root){ try{ (root || document).querySelectorAll('[src^="idb:f"],[href^="idb:f"]').forEach(fixEl); }catch(e){} }
+  document.addEventListener("click", e => { const a = e.target && e.target.closest && e.target.closest('a[href^="idb:f"]'); if(!a) return; e.preventDefault(); e.stopPropagation();
+    get(a.getAttribute("href")).then(v => { if(v && v.indexOf("data:") === 0){ a.setAttribute("href", v); a.click(); } }); }, true);
+  try{ new MutationObserver(ms => { if(!ready) return; ms.forEach(m => { if(m.type === "attributes") fixEl(m.target); else m.addedNodes.forEach(n => { if(n.nodeType === 1){ fixEl(n); fixAll(n); } }); }); })
+    .observe(document.documentElement, { childList:true, subtree:true, attributes:true, attributeFilter:["src","href"] }); }catch(e){}
+  // 大倉庫：打開、載入、把小倉庫裡的舊檔案內容搬過去
+  try{
+    const rq = indexedDB.open("hrdemo_files", 1);
+    rq.onupgradeneeded = () => { try{ rq.result.createObjectStore("f"); }catch(e){} };
+    rq.onsuccess = () => {
+      db = rq.result;
+      const all = db.transaction("f").objectStore("f"), kr = all.getAllKeys(), vr = all.getAll();
+      vr.onsuccess = () => {
+        (kr.result || []).forEach((k, i) => { const s = vr.result[i]; if(typeof s === "string"){ cache.set(k, s); byStr.set(s, k); saved.add(k); } });
+        // 載好之前存進來、還沒寫進大倉庫的
+        const tx0 = pending().length ? db.transaction("f", "readwrite") : null; if(tx0) pending().forEach(id => { tx0.objectStore("f").put(cache.get(id), id); saved.add(id); });
+        // 搬舊資料：先寫進大倉庫，確定寫好了才把小倉庫換成編號
+        const ls = window.localStorage, keys = []; for(let i = 0; i < ls.length; i++) keys.push(ls.key(i));
+        const todo = keys.map(k => [k, rawGet.call(ls, k)]).filter(([k, v]) => v && v.length >= 4000 && v.indexOf("data:") >= 0);
+        const finish = () => { ready = true; waiters.splice(0).forEach(f => f()); fixAll(); try{ window.dispatchEvent(new Event("c136ready")); }catch(e){} };
+        if(!todo.length) return finish();
+        const tx = db.transaction("f", "readwrite"), out = [];
+        todo.forEach(([k, v]) => { const nv = swap(v, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } cache.set(id, m); if(!saved.has(id)){ tx.objectStore("f").put(m, id); saved.add(id); } return id; }); out.push([k, v, nv]); });
+        tx.oncomplete = () => { out.forEach(([k, v, nv]) => { try{ if(rawGet.call(ls, k) === v) rawSet.call(ls, k, nv); }catch(e){} }); finish(); };
+        tx.onerror = tx.onabort = () => finish();
+      };
+      vr.onerror = () => { ready = true; };
+    };
+  }catch(e){}
+})();
+</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的人才頁（原型）— 候選人端（新版設計）</title>
+<style>
+  :root{
+    --navy:#2A2016; --teal:#C9662A; --teal-dark:#A6501E;
+    --bg-page:#FDFBF7; --card:#FFFFFF; --border:rgba(42,32,22,.12); --line2:rgba(42,32,22,.07); --text:#2B2420; --text-muted:#77685C;
+    --green:#237A4E; --green-w:#E3EFE7; --blue:#3A5F8A; --blue-w:#E6EEF6; --orange:#B4690E; --warn-bg:#FBF3E7;
+    --ai-bg:#FCEEE0; --ai-b:rgba(201,102,42,.22); --ai:#B85A24;
+  }
+  *{box-sizing:border-box;}
+  /* 跟其他候選人端頁面（履歷填寫頁、Offer 回覆頁）同一套：整頁放大 15%、公司品牌條、窄版面 */
+  html{zoom:1.15;}
+  body{margin:0; background:var(--bg-page); color:var(--text); font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif; font-size:14px;}
+  .extranav{background:var(--navy); color:#fff; padding:14px 20px; font-weight:700; font-size:15px; display:flex; align-items:center; gap:8px;}
+  .extranav .sq{width:20px;height:20px;background:var(--teal);border-radius:5px;display:inline-block;}
+  .page{max-width:640px; margin:0 auto; padding:26px 18px 60px;}
+  .democtrl{background:var(--ai-bg); border:1px solid var(--ai-b); border-radius:8px; padding:10px 14px; margin-bottom:18px; font-size:12px; color:var(--ai); line-height:1.6;}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 22px; margin-bottom:16px; box-shadow:0 1px 3px rgba(18,54,70,.06);}
+  .greet{font-size:17px; color:var(--navy); margin:0 0 6px; font-weight:700;}
+  .lead{font-size:13px; color:var(--text-muted); line-height:1.7; margin:0;}
+  h2{font-size:15px; color:var(--navy); margin:0 0 4px;}
+  .sub{font-size:12px; color:var(--text-muted); margin:0 0 12px; line-height:1.6;}
+  .row{display:flex; justify-content:space-between; gap:12px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line2);}
+  .row:last-child{border-bottom:0;}
+  .row b{font-size:14px; color:var(--text);}
+  .row .m{font-size:12px; color:var(--text-muted); margin-top:2px;}
+  .pill{font-size:12px; font-weight:700; border-radius:20px; padding:2px 10px; white-space:nowrap; background:#EFE9E2; color:#5A4E44;}
+  .pill.ok{background:var(--green-w); color:var(--green);} .pill.run{background:var(--blue-w); color:var(--blue);}
+  .btn{border:none; border-radius:6px; padding:8px 14px; font-size:13px; cursor:pointer; font-weight:700; font-family:inherit; white-space:nowrap;}
+  .btn-teal{background:var(--teal); color:#fff;} .btn-teal:hover{background:var(--teal-dark);}
+  .btn-ghost{background:#fff; border:1px solid var(--border); color:var(--text);}
+  .btn-danger{background:#fff; border:1px solid rgba(178,59,59,.4); color:#B23B3B;}
+  .btn[disabled]{opacity:.55; cursor:default;}
+  .form{display:grid; grid-template-columns:1fr 1fr; gap:10px 14px;}
+  .form .full{grid-column:1/-1;}
+  label{display:block; font-size:12px; color:var(--text-muted); margin-bottom:4px;}
+  input[type=text], select{width:100%; border:1px solid var(--border); border-radius:6px; padding:8px 9px; font-size:13px; font-family:inherit; background:#fff;}
+  .chks{display:flex; flex-wrap:wrap; gap:6px 14px;}
+  .chks label{display:flex; gap:6px; align-items:center; font-size:13px; color:var(--text); margin:0; cursor:pointer;}
+  .saved{font-size:12px; color:var(--green); margin-left:8px;}
+  .jobs .row .btn{flex-shrink:0;}
+  .cv{font-size:13px; line-height:1.7;}
+  .cv div{display:flex; gap:10px;} .cv span{color:var(--text-muted); font-size:12px; min-width:92px;}
+  .acts{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+  .confirmbox{background:var(--warn-bg); border:1px solid rgba(180,105,14,.25); border-radius:8px; padding:12px 14px; margin-top:10px; font-size:13px; line-height:1.6;}
+  .empty{text-align:center; padding:26px 10px; color:var(--text-muted); font-size:13px; line-height:1.7;}
+  .foot{font-size:11.5px; color:var(--text-muted); text-align:center; margin-top:22px;}
+  @media (max-width:560px){ .form{grid-template-columns:1fr;} .row{flex-direction:column;} }
+/* AH551（Tim）：技能／專長標籤全系統一致——長方框、圓角、杏仁奶茶底（AH556 色） */
+.pp-sk{display:inline-flex; align-items:center; gap:4px; background:#F8EDE3 !important; border:1px solid #EBD4C0 !important; border-radius:6px !important; color:#62493A !important; font-size:12.5px !important; font-weight:400 !important; line-height:1.5 !important; padding:3px 10px !important; white-space:nowrap; box-shadow:none !important;}
+.pp-sks{display:flex; flex-wrap:wrap; gap:6px; margin:0;}
+/* AH551 結束 */
+</style>
+</head>
+<body>
+<div class="extranav"><span class="sq"></span>Wistron 人才招募</div>
+<div class="page">
+  <div class="democtrl" id="democtrl">此頁面模擬候選人收到「你的人才頁」連結、點進來看到的畫面。HR 可以從人才庫的人才檔案 →「同意與隱私」→「用本人的角度預覽」打開。</div>
+  <div id="mainArea"></div>
+  <div class="foot">你的資料只用在招募與職缺通知。想停止，隨時可以在這一頁要求刪除。</div>
+</div>
+<script>
+// ============ 2026-10-03 新增（AH421l，人才庫第三階段：候選人個人頁）============
+// Tim：「好用到其他公司願意付錢請我們導入」——設計藍圖裡「候選人本人」這個角色的入口。
+// 用 token 認人（比照履歷填寫頁、Offer 回覆頁）：流水號猜得到，猜得到就看得到別人的資料。
+// 這一頁只讀寫 token 對應到的那一位：
+//   讀：人才庫寄連結當下存的快照（往來、公開職缺、適合的職缺、想找的工作）——不含內部評語、面談評價、薪資
+//   寫：demo_talent_meta 裡這個人的 intent（想找的工作）、subs（職缺通知）、eraseRequest（要求刪除）、interactions（本人更新）
+//       demo_talent_pool 裡這個人的保留同意日期（延長保留）
+// 寫進去的東西人才庫那邊會看到：檔案「往來紀錄」、HR「待處理」。
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+// CH-33（2026-10-15）：個人頁併進應徵者首頁的「我的資料」，舊連結直接轉過去
+if(TOKEN){ try{ location.replace("./應徵者首頁_新版.html?pt=" + encodeURIComponent(TOKEN)); }catch(e){} }
+const FAMS = [["fw","韌體工程師"],["qa","測試工程師"],["rel","驗證工程師"],["data","資料工程師"],["be","後端／雲端工程師"],["fe","前端工程師"],["mech","機構工程師"],["hw","電路／硬體工程師"],["pm","產品經理"],["prj","專案經理"]];
+function esc(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+function today(){ const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function fmt(s){ if(!s) return "—"; const m = String(s).match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); if(m) return `${m[1]}/${m[2].padStart(2,"0")}/${m[3].padStart(2,"0")}`; const n = String(s).match(/^(\d{1,2})\/(\d{1,2})$/); return n ? `${new Date().getFullYear()}/${n[1].padStart(2,"0")}/${n[2].padStart(2,"0")}` : String(s); }
+function loadMeta(){ try{ const o = JSON.parse(localStorage.getItem("demo_talent_meta") || "null"); return (o && typeof o==="object") ? o : {}; }catch(e){ return {}; } }
+function saveMeta(o){ localStorage.setItem("demo_talent_meta", JSON.stringify(o)); }
+function loadPool(){ try{ const a = JSON.parse(localStorage.getItem("demo_talent_pool") || "null"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function findMe(){
+  if(!TOKEN) return null;
+  const all = loadMeta();
+  const key = Object.keys(all).find(k=>k.indexOf("__")!==0 && all[k] && all[k].portal && all[k].portal.token===TOKEN);
+  return key ? { key, meta:all[key] } : null;
+}
+function patchMe(patch, ix){
+  const all = loadMeta(); const me = findMe(); if(!me) return;
+  const cur = all[me.key] || {};
+  all[me.key] = Object.assign({}, cur, patch);
+  if(ix) all[me.key].interactions = (cur.interactions||[]).concat([Object.assign({ at:today(), by:"本人", type:"本人更新" }, ix)]);
+  saveMeta(all);
+}
+// 往來：用候選人看得懂、而且不透露內部判斷的說法
+function appText(a){
+  if(a.result==="進行中") return { t:`進行中${a.stage ? "・" + a.stage : ""}`, c:"run" };
+  if(a.result==="已完成僱用") return { t:"已錄用", c:"ok" };
+  if(a.result==="候選人婉拒") return { t:"你這次婉拒了", c:"" };
+  if(a.result==="遺珠" || a.result==="不錄取") return { t:"這次沒有錄取，我們保留了你的資料", c:"" };
+  return { t:a.result || "—", c:"" };
+}
+let confirmErase = false, savedMsg = "";
+function render(){
+  const area = document.getElementById("mainArea");
+  const me = findMe();
+  if(!me){ area.innerHTML = `<div class="card"><div class="empty">這個連結已失效或不正確。<br>如果你想更新資料，請回覆 HR 寄給你的信，我們會重新寄一個連結給你。</div></div>`; return; }
+  const m = me.meta, snap = (m.portal && m.portal.snap) || {};
+  const intent = Object.assign({}, snap.intent || {}, m.intent || {});
+  const subs = m.subs || { fams:[] };
+  const person = loadPool().find(p=>p && p.email && ("e:" + String(p.email).trim().toLowerCase())===me.key) || null;
+  const consentUntil = (person && person.consentExpiresAt) || snap.consentExpiresAt;
+  if(m.erased || (person && person.erased)){ area.innerHTML = `<div class="card"><div class="empty">你的個人資料已經依你的要求刪除。謝謝你曾經關注我們。</div></div>`; return; }
+  const apps = (snap.apps||[]).slice().reverse();
+  const fitJobs = (snap.jobs||[]).filter(j=>(snap.fit||[]).includes(j.no));
+  const otherJobs = (snap.jobs||[]).filter(j=>!(snap.fit||[]).includes(j.no));
+  const interested = m.selfInterest || {};
+  const jobRow = j => `<div class="row"><div><b>${esc(j.title)}</b><div class="m">${esc(j.dept)}${j.loc?`・${esc(j.loc)}`:""}</div></div>${interested[j.no] ? `<span class="pill ok">已告訴 HR 你有興趣</span>` : `<button class="btn btn-teal" onclick="markInterest('${esc(j.no)}')">我有興趣</button>`}</div>`;
+  area.innerHTML = `
+    <div class="card"><p class="greet">${esc(snap.name || "")}，你好</p>
+      <p class="lead">這是你在我們人才庫的個人頁。你可以告訴我們你現在想找什麼工作、看看有沒有適合的職缺、訂閱職缺通知，也可以管理你的資料。</p></div>
+    ${m.eraseRequest ? `<div class="card"><h2>你已經要求刪除資料</h2><p class="sub">${fmt(m.eraseRequest.at)} 收到你的要求。HR 會在法定期限內處理，處理完會寄信通知你。</p></div>` : ""}
+    <div class="card jobs"><h2>現在有適合你的職缺</h2><p class="sub">依你的經歷跟職缺的職務內容、專業技能比對。按「我有興趣」，負責的 HR 會跟你聯繫。</p>
+      ${fitJobs.length ? fitJobs.map(jobRow).join("") : `<div class="empty">目前開放的職缺裡還沒有特別適合你的。<br>有新職缺符合你的條件，我們會通知你（可以在下面訂閱）。</div>`}
+      ${otherJobs.length ? `<details style="margin-top:8px"><summary style="font-size:12.5px;color:var(--text-muted);cursor:pointer">其他開放中的職缺（${otherJobs.length}）</summary>${otherJobs.map(jobRow).join("")}</details>` : ""}
+    </div>
+    <div class="card"><h2>你想找的工作</h2><p class="sub">${intent.updatedAt ? `上次更新：${fmt(intent.updatedAt)}${intent.by==="本人" ? "（你自己更新的）" : ""}` : "告訴我們你現在的想法，我們只推薦你真的有興趣的機會。"}</p>
+      <div class="form">
+        <div><label>想做的職務或領域</label><input type="text" id="fRoles" value="${esc(intent.roles||"")}" placeholder="例：韌體開發、嵌入式"></div>
+        <div><label>想去的地點</label><input type="text" id="fLocs" value="${esc(intent.locs||"")}" placeholder="例：新竹、台北"></div>
+        <div><label>現在找工作的狀態</label><select id="fUrg">${["","積極找工作","看機會","暫時不考慮"].map(o=>`<option value="${o}" ${intent.urgency===o?"selected":""}>${o||"請選擇"}</option>`).join("")}</select></div>
+        <div><label>最快可以到職</label><input type="text" id="fAvail" value="${esc(intent.avail||"")}" placeholder="例：錄取後一個月"></div>
+        <div class="full"><label>想學的技能（選填）</label><input type="text" id="fLearn" value="${esc(intent.learn||"")}" placeholder="例：車用通訊 CAN"></div>
+        <div class="full"><button class="btn btn-teal" onclick="saveIntent()">儲存</button>${savedMsg==="intent" ? `<span class="saved">已儲存，HR 會看到你的更新</span>` : ""}</div>
+      </div></div>
+    <div class="card"><h2>職缺通知</h2><p class="sub">勾選你有興趣的職務，有新職缺開出來時寄信通知你。不勾就不會收到。</p>
+      <div class="chks">${FAMS.map(([id,t])=>`<label><input type="checkbox" class="fsub" value="${id}" ${(subs.fams||[]).includes(id)?"checked":""}> ${t}</label>`).join("")}</div>
+      <div class="acts"><button class="btn btn-ghost" onclick="saveSubs()">儲存通知設定</button>${savedMsg==="subs" ? `<span class="saved">已儲存</span>` : ""}</div></div>
+    <div class="card"><h2>你跟我們的往來</h2><p class="sub">你應徵過的職缺。面談的內部評估不會在這裡顯示。</p>
+      ${apps.length ? apps.map(a=>{ const x = appText(a); return `<div class="row"><div><b>${esc(a.reqTitle)}</b><div class="m">${fmt(a.appliedDate)} 應徵</div></div><span class="pill ${x.c}">${esc(x.t)}</span></div>`; }).join("") : `<div class="empty">你還沒有應徵過我們的職缺。我們是從${esc(snap.channel || m.channel || "公開管道")}認識你的。</div>`}
+    </div>
+    <div class="card"><h2>我們存了你哪些資料</h2>
+      <div class="cv">
+        ${(snap.work||[]).length ? `<div><span>工作經歷</span><p style="margin:0">${(snap.work||[]).map(w=>`${esc(w.title)}・${esc(w.company)}`).join("<br>")}</p></div>` : ""}
+        ${(snap.edu||[]).length ? `<div><span>學歷</span><p style="margin:0">${(snap.edu||[]).map(e=>`${esc(e.school)}・${esc(e.dept||"")}`).join("<br>")}</p></div>` : ""}
+        ${(snap.skills||[]).length ? `<div><span>技能</span><p class="pp-sks">${(snap.skills||[]).map(x=>`<span class="pp-sk">${esc(x)}</span>`).join("")}</p></div>` : ""}
+        <div><span>保留到</span><p style="margin:0">${consentUntil ? fmt(consentUntil) : "還沒有你的保留同意"}</p></div>
+      </div>
+      <div class="acts">
+        <button class="btn btn-ghost" onclick="extend()">${consentUntil ? "延長保留兩年" : "同意保留兩年"}</button>
+        <button class="btn btn-ghost" onclick="download()">下載我的資料</button>
+        ${m.eraseRequest ? "" : `<button class="btn btn-danger" onclick="askErase()">要求刪除我的資料</button>`}
+      </div>
+      ${savedMsg==="extend" ? `<div class="saved" style="margin:8px 0 0">已延長，保留到 ${fmt(consentUntil)}</div>` : ""}
+      ${confirmErase ? `<div class="confirmbox">刪除後，我們會移除你的姓名、聯絡方式、履歷與往來紀錄，只留下不含個人資料的統計。之後如果還想應徵，需要重新投遞。<div class="acts"><button class="btn btn-danger" onclick="doErase()">確定要求刪除</button><button class="btn btn-ghost" onclick="confirmErase=false;render()">先不要</button></div></div>` : ""}
+    </div>`;
+}
+function saveIntent(){
+  const v = id => (document.getElementById(id).value || "").trim();
+  const intent = { roles:v("fRoles"), locs:v("fLocs"), urgency:v("fUrg"), avail:v("fAvail"), learn:v("fLearn"), updatedAt:today(), by:"本人" };
+  const me = findMe(); const old = Object.assign({}, ((me.meta.portal||{}).snap||{}).intent || {}, me.meta.intent || {});
+  const keep = old.salary ? { salary:old.salary } : {};   // 期望薪資這一頁不顯示，原本的值留著
+  patchMe({ intent:Object.assign(keep, intent) }, { note:`更新想找的工作：${[intent.roles, intent.locs, intent.urgency, intent.avail ? "可到職 " + intent.avail : ""].filter(Boolean).join("、") || "（清空）"}` });
+  savedMsg = "intent"; render();
+}
+function saveSubs(){
+  const fams = [...document.querySelectorAll(".fsub:checked")].map(x=>x.value);
+  patchMe({ subs:{ fams, at:today() } }, { note: fams.length ? `訂閱職缺通知：${fams.map(f=>(FAMS.find(x=>x[0]===f)||[])[1]).join("、")}` : "取消所有職缺通知" });
+  savedMsg = "subs"; render();
+}
+function markInterest(no){
+  const me = findMe(); const snap = (me.meta.portal||{}).snap || {};
+  const j = (snap.jobs||[]).find(x=>x.no===no);
+  const cur = Object.assign({}, me.meta.selfInterest || {}); cur[no] = today();
+  patchMe({ selfInterest:cur }, { note:`對「${j ? j.title : no}」有興趣，請 HR 聯繫` });
+  render();
+}
+function extend(){
+  const pool = loadPool(); const me = findMe();
+  const p = pool.find(x=>x && x.email && ("e:" + String(x.email).trim().toLowerCase())===me.key);
+  const d = new Date(); d.setDate(d.getDate() + 730);
+  const until = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  if(p){ p.consentGivenAt = today(); p.consentExpiresAt = until; localStorage.setItem("demo_talent_pool", JSON.stringify(pool)); }
+  patchMe({ consentByPortal:{ at:today(), until } }, { note:`同意保留資料，保留到 ${fmt(until)}` });
+  savedMsg = "extend"; render();
+}
+function download(){
+  const me = findMe(); const snap = (me.meta.portal||{}).snap || {};
+  const data = { 姓名:snap.name, 想找的工作:Object.assign({}, snap.intent||{}, me.meta.intent||{}), 職缺通知:(me.meta.subs||{}).fams||[], 應徵紀錄:snap.apps||[], 工作經歷:snap.work||[], 學歷:snap.edu||[], 技能:snap.skills||[], 下載時間:today() };
+  try{ const blob = new Blob([JSON.stringify(data, null, 2)], { type:"application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "我的人才資料.json"; document.body.appendChild(a); a.click(); a.remove(); }catch(e){}
+  patchMe({}, { note:"下載了自己的資料" });
+}
+function askErase(){ confirmErase = true; render(); }
+function doErase(){ confirmErase = false; patchMe({ eraseRequest:{ at:today(), via:"個人頁" } }, { note:"在個人頁要求刪除個人資料" }); render(); }
+render();
+</script>
+</body>
+</html>

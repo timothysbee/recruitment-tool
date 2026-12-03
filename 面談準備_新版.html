@@ -1,0 +1,1440 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script id="v518head">
+/* v518（12/3，Tim 488）：人選「限閱」——HR 指定誰看得到這個人；其他人在人才庫、總覽、職缺頁都看不到（跟著人走，以 Email 認人）
+   這一段放在頁面最前面：讀應徵資料、人才庫資料時，把目前身分看不到的限閱人選拿掉；寫回去時原樣補回，不會被弄丟
+   各頁各放一份（專案慣例），改一邊要全部一起改 */
+(function(){
+  if(window.__v518) return; window.__v518 = true;
+  const RK = "demo_restricted_people", S = Storage.prototype, gi = S.getItem, si = S.setItem;
+  const KEYS = { demo_candidates:1, demo_talent_pool:1 };
+  const me = () => { try{ return gi.call(localStorage, "demo_current_identity") || ""; }catch(e){ return ""; } };
+  const em = x => String(x || "").trim().toLowerCase();
+  window.v518Map = function(){ try{ return JSON.parse(gi.call(localStorage, RK) || "{}") || {}; }catch(e){ return {}; } };
+  window.v518Save = function(m){ si.call(localStorage, RK, JSON.stringify(m)); };
+  window.v518RawGet = function(k){ return gi.call(localStorage, k); };   // 不經過限閱過濾的原始資料（只給程式內部、測試用）
+  window.v518Rule = function(rec, m){
+    if(!rec) return null; m = m || v518Map();
+    const e = em(rec.email); if(e && m[e] && m[e].on) return m[e];
+    for(const k in m){ const r = m[k]; if(r && r.on && Array.isArray(r.ids) && rec.id != null && r.ids.map(String).includes(String(rec.id))) return r; }
+    return null;
+  };
+  window.v518CanSee = function(rec, who, m){ const r = v518Rule(rec, m); if(!r) return true; const n = who || me(); return !!n && (r.viewers || []).includes(n); };
+  const hidden = (L, m) => L.filter(r => r && !v518CanSee(r, null, m));
+  S.getItem = function(k){
+    const v = gi.call(this, k);
+    if(!KEYS[k] || this !== window.localStorage || !v) return v;
+    try{ const m = v518Map(); if(!Object.keys(m).length) return v; const L = JSON.parse(v); if(!Array.isArray(L)) return v;
+      const out = L.filter(r => !r || v518CanSee(r, null, m)); return out.length === L.length ? v : JSON.stringify(out); }catch(e){ return v; }
+  };
+  S.setItem = function(k, val){
+    if(KEYS[k] && this === window.localStorage){
+      try{ const m = v518Map(); if(Object.keys(m).length){ const prev = JSON.parse(gi.call(this, k) || "[]") || [], hid = hidden(prev, m);
+        if(hid.length){ const L = JSON.parse(val); if(Array.isArray(L)){ const have = new Set(L.map(r => r && String(r.id))); hid.forEach(h => { if(!have.has(String(h.id))) L.push(h); }); val = JSON.stringify(L); } } } }catch(e){}
+    }
+    return si.call(this, k, val);
+  };
+  // 這張職缺有幾位限閱人選是目前身分看不到的（職缺頁顯示「另有 N 位限閱人選」）
+  window.v518HiddenCount = function(reqNo){ try{ const m = v518Map(); if(!Object.keys(m).length) return 0; const L = JSON.parse(gi.call(localStorage, "demo_candidates") || "[]") || []; return L.filter(c => c && String(c.reqNo) === String(reqNo) && c.status !== "deleted" && !v518CanSee(c, null, m)).length; }catch(e){ return 0; } };
+})();
+</script>
+<script id="v515head">
+/* v515（12/3，Tim）：職缺公開方式多「保密」——只有開單的人、簽核的人（申請單）看得到；開成職缺後只有開單的人、負責 HR、負責主管（和被指派處理這張職缺的人）看得到
+   這一段放在頁面最前面：讀「簽核完成的職缺記錄」時，把目前身分看不到的保密職缺拿掉；寫回去時把拿掉的原樣補回，不會被弄丟
+   各頁各放一份（專案慣例），改一邊要全部一起改 */
+(function(){
+  if(window.__v515) return; window.__v515 = true;
+  const KEY = "demo_approved_reqs", S = Storage.prototype, gi = S.getItem, si = S.setItem;
+  const me = () => { try{ return gi.call(localStorage, "demo_current_identity") || "林大同"; }catch(e){ return ""; } };
+  const memb = () => { try{ return JSON.parse(gi.call(localStorage, "demo_security_membership") || "null") || []; }catch(e){ return []; } };
+  window.v515CanSee = function(r, who){
+    if(!r || r.visibility !== "secret") return true;
+    if(window.V515_PUBLIC_ONLY) return false;
+    const n = who || me(); if(!n) return false;
+    if(n === r.rec || n === r.proxyBy) return true;
+    if(Array.isArray(r.secretViewers) && r.secretViewers.includes(n)) return true;
+    if(Array.isArray(r.owners) && r.owners.includes(n)) return true;
+    return memb().some(m => m && m.person === n && m.scopeReqNo != null && String(m.scopeReqNo) === String(r.no));
+  };
+  window.v515Raw = function(){ try{ return JSON.parse(gi.call(localStorage, KEY) || "[]") || []; }catch(e){ return []; } };
+  window.v515IsSecret = function(no){ const r = v515Raw().find(x => x && String(x.no) === String(no)); return !!(r && r.visibility === "secret"); };
+  S.getItem = function(k){
+    const v = gi.call(this, k);
+    if(k !== KEY || this !== window.localStorage || !v || v.indexOf('"secret"') < 0) return v;
+    try{ const L = JSON.parse(v); if(!Array.isArray(L)) return v; const out = L.filter(r => v515CanSee(r)); return out.length === L.length ? v : JSON.stringify(out); }catch(e){ return v; }
+  };
+  S.setItem = function(k, val){
+    if(k === KEY && this === window.localStorage){
+      try{ const prev = JSON.parse(gi.call(this, k) || "[]") || [], hid = prev.filter(r => r && r.visibility === "secret" && !v515CanSee(r));
+        if(hid.length){ const L = JSON.parse(val); if(Array.isArray(L)){ const have = new Set(L.map(r => r && String(r.no))); hid.forEach(h => { if(!have.has(String(h.no))) L.push(h); }); val = JSON.stringify(L); } } }catch(e){}
+    }
+    return si.call(this, k, val);
+  };
+})();
+</script>
+<script id="c136js">
+/* ===== CH-136（11/18，Tim：應徵者上傳的作答檔主管打不開）=====
+   原因：示範系統把檔案內容（題目檔、作答檔、掃描檔、成績單…）整個存在瀏覽器的小倉庫（約 5 MB，所有頁面共用），幾個檔案就滿了
+   修法：檔案內容改存瀏覽器的大倉庫（IndexedDB，空間大很多）；小倉庫裡只留一個編號「idb:f…」
+   ・存：任何頁面存資料時，超過 4 KB 的檔案內容自動搬到大倉庫、換成編號（各頁原本的程式不用改）
+   ・讀：大倉庫載好後，讀資料時編號自動換回檔案內容；還沒載好時，點連結／圖片會自己去大倉庫拿
+   ・舊資料：打開任何一頁時，小倉庫裡原本的檔案內容自動搬過去，空出空間（搬完才換成編號，不會掉資料）
+   放在每一頁最前面，要比其他程式早。各頁同一份 */
+(function(){
+  if(window.__c136) return; window.__c136 = true;
+  const SP = Storage.prototype, rawSet = SP.setItem, rawGet = SP.getItem;
+  const TK = /idb:f[0-9a-z]{6,}/g;
+  // 找出字串裡超過 4 KB 的 base64 檔案內容（不用正規式，檔案很大時正規式會當掉）
+  function swap(str, fn){
+    let out = "", pos = 0;
+    for(;;){
+      const i = str.indexOf("data:", pos); if(i < 0) break;
+      const c = str.indexOf(",", i), head = c > 0 ? str.slice(i, c) : "";
+      if(c < 0 || c - i > 120 || head.indexOf('"') >= 0 || head.indexOf(";base64") < 0){ out += str.slice(pos, i + 5); pos = i + 5; continue; }
+      let e = str.indexOf('"', c); if(e < 0) e = str.length;
+      if(e - c < 4000){ out += str.slice(pos, e); pos = e; continue; }
+      out += str.slice(pos, i) + fn(str.slice(i, e)); pos = e;
+    }
+    return pos ? out + str.slice(pos) : str;
+  }
+  const cache = new Map(), byStr = new Map(), saved = new Set();
+  let db = null, ready = false; const waiters = [];
+  function h(s){ let a = 0x811c9dc5, b = 0x01000193 ^ s.length; for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) + (i & 255); } return "f" + (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function put(id, s){ if(saved.has(id) || !db) return null; try{ const tx = db.transaction("f", "readwrite"); tx.objectStore("f").put(s, id); saved.add(id); return tx; }catch(e){ return null; } }
+  function pending(){ return [...cache.keys()].filter(id => !saved.has(id)); }
+  function extract(str){
+    if(typeof str !== "string" || str.length < 4000 || str.indexOf("data:") < 0) return str;
+    return swap(str, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } if(!cache.has(id)) cache.set(id, m); put(id, m); return id; });
+  }
+  function hydrate(str){ if(typeof str !== "string" || str.indexOf("idb:f") < 0) return str; return str.replace(TK, t => cache.get(t) || t); }
+  SP.setItem = function(k, v){ if(this === window.localStorage){ try{ v = extract(String(v)); }catch(e){} } return rawSet.call(this, k, v); };
+  SP.getItem = function(k){ const v = rawGet.call(this, k); if(this === window.localStorage && v){ try{ return hydrate(v); }catch(e){} } return v; };
+  // 拿檔案內容（還沒載好就直接去大倉庫拿）
+  function get(t){ return new Promise(res => { if(!t || String(t).indexOf("idb:f") !== 0) return res(t); if(cache.has(t)) return res(cache.get(t)); if(!db) return waiters.push(() => res(cache.get(t) || t));
+    try{ const rq = db.transaction("f").objectStore("f").get(t); rq.onsuccess = () => { if(rq.result){ cache.set(t, rq.result); byStr.set(rq.result, t); saved.add(t); } res(rq.result || t); }; rq.onerror = () => res(t); }catch(e){ res(t); } }); }
+  window.c136Get = get; window.c136Ready = () => ready;
+  // 畫面上還是編號的連結、圖片：換成真的內容
+  function fixEl(el){ ["src","href"].forEach(a => { const v = el.getAttribute && el.getAttribute(a); if(v && v.indexOf("idb:f") === 0 && cache.has(v)) el.setAttribute(a, cache.get(v)); }); }
+  function fixAll(root){ try{ (root || document).querySelectorAll('[src^="idb:f"],[href^="idb:f"]').forEach(fixEl); }catch(e){} }
+  document.addEventListener("click", e => { const a = e.target && e.target.closest && e.target.closest('a[href^="idb:f"]'); if(!a) return; e.preventDefault(); e.stopPropagation();
+    get(a.getAttribute("href")).then(v => { if(v && v.indexOf("data:") === 0){ a.setAttribute("href", v); a.click(); } }); }, true);
+  try{ new MutationObserver(ms => { if(!ready) return; ms.forEach(m => { if(m.type === "attributes") fixEl(m.target); else m.addedNodes.forEach(n => { if(n.nodeType === 1){ fixEl(n); fixAll(n); } }); }); })
+    .observe(document.documentElement, { childList:true, subtree:true, attributes:true, attributeFilter:["src","href"] }); }catch(e){}
+  // 大倉庫：打開、載入、把小倉庫裡的舊檔案內容搬過去
+  try{
+    const rq = indexedDB.open("hrdemo_files", 1);
+    rq.onupgradeneeded = () => { try{ rq.result.createObjectStore("f"); }catch(e){} };
+    rq.onsuccess = () => {
+      db = rq.result;
+      const all = db.transaction("f").objectStore("f"), kr = all.getAllKeys(), vr = all.getAll();
+      vr.onsuccess = () => {
+        (kr.result || []).forEach((k, i) => { const s = vr.result[i]; if(typeof s === "string"){ cache.set(k, s); byStr.set(s, k); saved.add(k); } });
+        // 載好之前存進來、還沒寫進大倉庫的
+        const tx0 = pending().length ? db.transaction("f", "readwrite") : null; if(tx0) pending().forEach(id => { tx0.objectStore("f").put(cache.get(id), id); saved.add(id); });
+        // 搬舊資料：先寫進大倉庫，確定寫好了才把小倉庫換成編號
+        const ls = window.localStorage, keys = []; for(let i = 0; i < ls.length; i++) keys.push(ls.key(i));
+        const todo = keys.map(k => [k, rawGet.call(ls, k)]).filter(([k, v]) => v && v.length >= 4000 && v.indexOf("data:") >= 0);
+        const finish = () => { ready = true; waiters.splice(0).forEach(f => f()); fixAll(); try{ window.dispatchEvent(new Event("c136ready")); }catch(e){} };
+        if(!todo.length) return finish();
+        const tx = db.transaction("f", "readwrite"), out = [];
+        todo.forEach(([k, v]) => { const nv = swap(v, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } cache.set(id, m); if(!saved.has(id)){ tx.objectStore("f").put(m, id); saved.add(id); } return id; }); out.push([k, v, nv]); });
+        tx.oncomplete = () => { out.forEach(([k, v, nv]) => { try{ if(rawGet.call(ls, k) === v) rawSet.call(ls, k, nv); }catch(e){} }); finish(); };
+        tx.onerror = tx.onabort = () => finish();
+      };
+      vr.onerror = () => { ready = true; };
+    };
+  }catch(e){}
+})();
+</script>
+
+<script id="orgMoveCJs">
+/* ===== ORGMOVE-C（11/17，組織異動第 2 輪 2-2）：應徵者看得到的頁面，職缺單位也跟著〔組織異動〕的承接單位走 =====
+   照 demo_org_req_unit（哪張職缺改歸哪個單位）；已關閉的職缺不在裡面，維持原本的單位名稱 */
+function __orgMoveMap(){ try{ return JSON.parse(localStorage.getItem("demo_org_req_unit") || "{}") || {}; }catch(e){ return {}; } }
+function __orgMoveParent(u){ try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); const x = f && Array.isArray(f.units) && f.units.find(y => y && y.name === u); return x ? (x.parent || "") : ""; }catch(e){ return ""; } }
+function __orgMoveDept(dept, to){
+  const s = String(dept || ""); if(!to) return s;
+  if(s.indexOf("／") < 0) return to;
+  const parts = s.split("／"); if(parts[parts.length - 1] === to) return s;
+  parts[parts.length - 1] = to; const par = __orgMoveParent(to); if(par && parts.length >= 2) parts[parts.length - 2] = par;
+  return parts.join("／");
+}
+function __orgMoveWalk(v, M, depth, keyNo){
+  if(!v || typeof v !== "object" || depth > 6) return 0;
+  let n = 0;
+  if(Array.isArray(v)){ v.forEach(x => { n += __orgMoveWalk(x, M, depth + 1); }); return n; }
+  const no = String(v.reqNo || v.no || keyNo || "");
+  if(no && M[no]) ["dept", "reqDept"].forEach(k => { if(typeof v[k] === "string" && v[k]){ const nv = __orgMoveDept(v[k], M[no]); if(nv !== v[k]){ v[k] = nv; n++; } } });
+  Object.keys(v).forEach(k => { const x = v[k]; if(x && typeof x === "object" && !Array.isArray(x)) n += __orgMoveWalk(x, M, depth + 1, /^\d{8}$/.test(k) ? k : (no && /snapshot|req/i.test(k) ? no : "")); else if(x && typeof x === "object") n += __orgMoveWalk(x, M, depth + 1); });
+  return n;
+}
+function __orgMoveFix(v){ const M = __orgMoveMap(); return (Object.keys(M).length && v) ? __orgMoveWalk(v, M, 0) : 0; }
+</script>
+
+<meta charset="UTF-8">
+<script>
+/* RSLIB:START（示範職缺資料的共用程式。來源是 req_seed_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
+/* req_seed_lib.js（v427，11/20，Tim）：示範職缺（13 張，CH-191 加人資單位 1 張）的資料——全系統只有這一份
+   ・內容以職缺詳情頁原本的示範職缺為準（名稱、單位、狀態、人數、開缺日、截止日、負責 HR、地點、職等、職務內容…）
+   ・學歷、語言要求在 req_quals_lib.js（同樣全系統一份）
+   ・改這份之後執行 同步共用程式.py，會貼進各頁的 RSLIB 區塊（各頁不要自己改）
+   ・正式開出來的職缺不在這裡，存在職缺記錄（demo_approved_reqs）
+   ・各頁自己決定要顯示哪幾張（例如應徵者首頁只顯示開放中的），但資料一律從這裡拿 */
+var REQ_SEED = {
+  "26009940": {"title": "機構工程師", "jobRole": "機構設計", "jobSummary": "負責產品機構設計與開發，從 3D 建模、工程圖面到試產導入。", "jobDescription": "1. 產品機構設計與 3D 建模（SolidWorks）\n2. 公差分析與 2D 工程圖面繪製\n3. 設計治具、檢具並協助試產問題分析", "dept": "硬體研發部／機構設計課", "recruiter": "高建君", "target": 2, "remain": 1, "due": "2026/11/20", "status": "open", "openedDate": "2026-07-05", "location": "新竹", "jobFamily": "研展", "subJobFamily": "機構研展", "grade": "T4", "shift": "日班（08:30-17:30）", "skills": ["SolidWorks", "公差分析"], "reason": "transfer"},
+  "26009951": {"title": "電路設計工程師", "jobRole": "電路設計", "jobSummary": "負責產品電路設計與驗證，從線路圖到樣品驗證。", "jobDescription": "1. 類比／數位電路設計與線路圖繪製\n2. 樣品測試、問題分析與設計修正\n3. 與機構、韌體團隊協作完成產品開發", "dept": "硬體研發部／機構設計課", "recruiter": "高建君", "target": 1, "remain": 1, "due": "2026/12/01", "status": "open", "openedDate": "2026-07-05", "location": "新竹", "jobFamily": "研展", "subJobFamily": "硬體研展", "grade": "T5", "shift": "日班（08:30-17:30）", "skills": ["Altium Designer", "訊號完整性"], "reason": "new"},
+  "26009962": {"title": "測試工程師", "jobRole": "軟體測試", "dept": "硬體研發部／測試驗證課", "recruiter": "高建君", "target": 4, "remain": 4, "due": "2025/12/31", "status": "closed", "openedDate": "2026-01-01", "location": "新竹", "jobFamily": "工程", "subJobFamily": "研發驗證", "grade": "T3", "shift": "日班（08:30-17:30）", "skills": ["自動化測試"], "reason": "new"},
+  "26009970": {"title": "硬體測試工程師", "jobRole": "系統驗證", "dept": "硬體研發部／機構設計課", "recruiter": "高建君", "target": 0, "remain": 0, "due": "2026/05/31", "status": "closed", "closeReason": "filled", "openedDate": "2026-01-15", "location": "新竹", "jobFamily": "工程", "subJobFamily": "研發驗證", "grade": "T3", "shift": "輪班（三班制）", "skills": ["示波器量測", "可靠度測試"], "reason": "new"},
+  "26009980": {"title": "資深測試工程師", "jobRole": "軟體測試", "dept": "硬體研發部／測試驗證課", "recruiter": "高建君", "target": 1, "remain": 1, "due": "—", "status": "pending", "openedDate": "2026-06-01", "submittedDate": "2026/06/01", "location": "新竹", "jobFamily": "工程", "subJobFamily": "研發驗證", "grade": "T5", "shift": "日班（08:30-17:30）", "skills": ["自動化測試", "測試計畫"], "reason": "new"},
+  "26010021": {"title": "資深韌體工程師", "jobRole": "韌體開發", "jobSummary": "負責工業控制設備的嵌入式韌體開發與維護，帶領小組完成新產品韌體架構。", "jobDescription": "1. 設計與開發 RTOS 平台上的韌體功能與驅動程式\n2. 實作 Modbus 等工業通訊協定，確保設備穩定連線\n3. 規劃 Bootloader 與韌體線上更新機制\n4. 與硬體、測試團隊合作除錯與量產導入", "dept": "軟體研發部／雲端平台課", "recruiter": "何佩珍", "target": 3, "remain": 2, "due": "2026/12/31", "status": "open", "openedDate": "2026-04-15", "location": "新竹", "jobFamily": "研展", "subJobFamily": "韌體研展", "grade": "T5", "shift": "日班（09:00-18:00）", "skills": ["C", "RTOS", "Bootloader"], "reason": "new"},
+  "26010033": {"title": "雲端後端工程師", "jobRole": "後端開發", "jobSummary": "負責雲端平台後端服務開發，確保系統穩定與擴充性。", "jobDescription": "1. 設計與開發後端 API 與微服務\n2. 資料庫設計與效能調校\n3. 參與系統架構討論與程式碼審查", "dept": "軟體研發部／雲端平台課", "recruiter": "何佩珍", "target": 2, "remain": 0, "due": "2026/09/30", "status": "closed", "closeReason": "filled", "openedDate": "2026-07-12", "location": "新竹", "jobFamily": "研展", "subJobFamily": "軟體研展", "grade": "T4", "shift": "日班（09:00-18:00）", "skills": ["Go", "Kubernetes", "PostgreSQL"], "reason": "new"},
+  "26010040": {"title": "前端工程師 (React)", "jobRole": "前端開發", "jobSummary": "負責產品網頁前端開發，打造好用、穩定的使用介面。", "jobDescription": "1. 以 React、TypeScript 開發網頁前端功能\n2. 建置共用 UI 元件，與設計師合作優化使用體驗\n3. 開發管理後台與報表視覺化頁面，串接後端 API", "dept": "軟體研發部／前端體驗課", "recruiter": "劉宇軒", "target": 1, "remain": 1, "due": "2026/08/05", "status": "due", "openedDate": "2026-05-31", "location": "新竹", "jobFamily": "研展", "subJobFamily": "軟體研展", "grade": "T4", "shift": "日班（09:00-18:00）", "skills": ["React", "TypeScript"], "reason": "new"},
+  "26010101": {"title": "資深產品經理", "jobRole": "產品管理", "dept": "產品管理部／PM 一課", "recruiter": "何佩珍", "target": 1, "remain": 0, "due": "2026/10/15", "status": "closed", "closeReason": "filled", "openedDate": "2026-06-30", "location": "台北", "jobFamily": "跨域管理", "subJobFamily": "產品企劃", "grade": "M2", "shift": "日班（09:00-18:00）", "skills": ["產品路線圖", "市場分析"], "reason": "new"},
+  // CH-191（11/24，Tim 411）：人資單位自己的示範職缺——薪資交給 Compensation Partner（吳佳穎），負責 HR 楊惠雯看不到金額；不扣人力規劃名額
+  "26010180": {"title": "薪酬管理師", "jobRole": "薪酬福利", "jobSummary": "負責公司薪酬制度與年度調薪作業，提供各單位核薪建議。", "jobDescription": "1. 規劃與維護薪資結構、職等薪資帶\n2. 年度調薪、獎金計算與分析\n3. 新進人員核薪建議與市場薪資調查\n4. 薪酬相關法規與勞健保作業", "dept": "人力資源部／薪酬福利課", "recruiter": "楊惠雯", "target": 1, "remain": 1, "due": "2027/03/31", "status": "open", "openedDate": "2026-10-01", "location": "新竹", "jobFamily": "專業", "subJobFamily": "人力資源", "grade": "P3", "shift": "日班（09:00-18:00）", "skills": ["薪資計算", "薪酬制度", "勞健保"], "reason": "new", "noHcSeat": true},
+  "26010120": {"title": "測試工程師", "jobRole": "軟體測試", "dept": "軟體研發部／雲端平台課", "recruiter": "何佩珍", "target": 1, "remain": 1, "due": "—", "status": "pending", "openedDate": "2026-07-25", "submittedDate": "2026/07/25", "location": "新竹", "jobFamily": "工程", "subJobFamily": "研發驗證", "grade": "T3", "shift": "日班（09:00-18:00）", "skills": ["Pytest", "自動化測試"], "reason": "attr"},
+  "26010150": {"title": "UI/UX 設計師", "jobRole": "使用者體驗設計", "dept": "軟體研發部／前端體驗課", "recruiter": "劉宇軒", "target": 0, "remain": 0, "due": "—", "status": "frozen", "openedDate": "2026-07-10", "location": "新竹", "jobFamily": "研展", "subJobFamily": "軟體研展", "grade": "T4", "shift": "日班（09:00-18:00）", "skills": ["Figma", "使用者研究"], "reason": "new"},
+  "26010160": {"title": "雲端維運工程師", "jobRole": "雲端維運", "dept": "軟體研發部／雲端平台課", "recruiter": "何佩珍", "target": 1, "remain": 1, "due": "—", "status": "pending", "openedDate": "2026-03-01", "submittedDate": "2026/03/01", "location": "新竹", "jobFamily": "研展", "subJobFamily": "軟體研展", "grade": "T4", "shift": "輪班（三班制）", "skills": ["Linux", "監控維運"], "reason": "new"}
+};
+// 一張示範職缺的資料（複製一份，頁面改了也不會動到這份來源）
+function reqSeedOf(no){ const r = REQ_SEED[String(no || "")]; return r ? Object.assign({ no:String(no) }, JSON.parse(JSON.stringify(r))) : null; }
+// 全部示範職缺（照上面的順序）
+function reqSeedList(){ return Object.keys(REQ_SEED).map(reqSeedOf); }
+// 單位只要最後一層（例：軟體研發部／雲端平台課 → 雲端平台課）
+function reqSeedLeaf(dept){ const p = String(dept || "").split(/[／\/]/); return (p[p.length - 1] || "").trim(); }
+// 組織樹裡掛的示範職缺（總覽、後臺管理、報表中心、Recruiter管理、職缺列表 各有一棵）：名稱、開缺原因、負責 HR、需求／剩餘人數、狀態、截止日一律照這份（v430）
+//   組織樹本身（掛在哪個單位底下）和沒有人選時的示範人數照各頁原本的
+function reqSeedApplyTree(tree){
+  const walk = n => { if(!n) return; (n.reqs || []).forEach(r => { const s = REQ_SEED[r && r.no]; if(!s) return;
+      r.title = s.title; r.reason = s.reason; r.rec = s.recruiter; r.target = s.target; r.remain = s.remain; r.status = s.status; r.due = s.due || "—";
+      if(s.closeReason !== undefined) r.closeReason = s.closeReason; if(s.frozenReason !== undefined) r.frozenReason = s.frozenReason; });
+    (n.children || []).forEach(walk); };
+  (Array.isArray(tree) ? tree : [tree]).forEach(walk); return tree;
+}
+
+// v434（11/21，Tim）：組織樹（哪個單位底下掛哪些示範職缺，跟沒有應徵者時的示範數字）也全系統一份。
+//   總覽、後臺管理、報表中心、Recruiter管理、職缺列表 原本各寫一份（後 3 頁少了 2 張簽核中的職缺）。
+//   mk 傳各頁自己的 makeReq（參數順序一樣：編號、職缺名稱、開缺原因、負責 HR、需求人數、剩餘名額、應徵、面談、Offer、報到、狀態、到期日…）
+function reqSeedOrgTree(mk){
+  return [
+    { name:"研發事業群 R&D", level:0, orgId:"org_rd", status:"active", supersededBy:null, supersededDate:null, children:[
+      { name:"軟體研發部", level:1, orgId:"org_sw_dev", status:"active", supersededBy:null, supersededDate:null, children:[
+        { name:"雲端平台課", level:2, orgId:"org_cloud_platform", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          // 這張單當成「4個KPI都對得起來」的示範職缺：跟職缺詳情頁 SEED_CANDIDATES 逐一核對過。
+          // 找到的重大問題（你回報：點面試中/已面試進去，裡面卻混著已經待報到、已雇用的人）：
+          // KPI架構已經從「累積漏斗」改成「當前階段快照」（見 METRIC_STAGE_FILTER 的說明），
+          // 每個候選人現在只會落在一個KPI底下，數字重新核對過：投遞履歷維持11（累積，不受影響）、
+          // 面試中/已面試 8→4（現在真的卡在「面談」這關的只有4位：王柏翔/李佳穎/黃筱婷/陳建宏，
+          // 林思妤/張家豪/蔡宜蓁已經往後走，不該再算進這一格）、offer 3→1（只有林思妤現在正在
+          // Offer/核薪這關）、待報到維持1（張家豪）
+          mk("26010021","資深韌體工程師","attr","何佩珍",3,2,11,4,1,1,"open","2026/12/31"),
+          // 2026-08-06修正：Tim回報「開放職缺數6、尚有職缺卻更少，剩下的去哪了」——查出來是這張單
+          // remain已經是0(達成目標人數)卻還標成open，沒被正式關閉，開放職缺數的張數才會跟尚有職缺
+          // 的人數兜不起來。改成closed+closeReason:"filled"。
+          // 2026-09-04修正：Tim回報「剛剛看了26010033，人力預算編列的HC矩陣明明說要2位，這邊目標
+          // 卻顯示0」——查出來上面這次「清乾淨」矯枉過正了。原本的毛病其實只是target2/onboard3
+          // 這種「已雇用超過目標」的寫法(多雇了1人沒收尾)，正確做法應該是把onboard從3封頂修正成2，
+          // 而不是連target本身都歸零。而且sumAgg()自己的既有註解就寫明「已關閉的單一樣要算進漏斗
+          // 歷史，不受這個修正影響」——把target/漏斗人數全部清零反而違背這個既有設計慣例，也造成
+          // 跟人力預算編列_新版.html的HC矩陣(這張單底下仍掛著需求2人的席次)兜不起來。改回target2/remain0
+          // (對齊職缺詳情頁_新版.html的REQS canonical值)，漏斗人數(applied/interview/offer/onboard)
+          // 比照「已核准補滿2人」這張單的實際結果設為2，不再是憑空歸零也不再超過target
+          mk("26010033","雲端後端工程師","new","何佩珍",2,0,1,0,0,0,"closed","2026/09/30","filled"),   // AH473：各階段＝現在卡在那一關的人，2 位已雇用
+          mk("26010120","測試工程師","attr","何佩珍",1,1,0,0,0,0,"pending","—",undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,"2026/07/25"),
+          // 2026-09-04新增：Tim看人力預算編列_新版.html的HC矩陣問「現在組織的全部申請單應該都是開缺
+          // 以及有對應的申請單號，對八」，查出軟體研發部(3月/月索引2)那筆reserved示範席次沒有
+          // 真的申請單撐著(只有packetId:null的⓵示範資料圖示)，Tim進一步要求「全部跟總覽的彙總表
+          // 有呼應」，並在「改成available」跟「新增真實示範資料」兩個選項裡明確選擇後者。這張單
+          // 補在雲端平台課底下(而不是直接掛在軟體研發部這個部級節點)：本檔案上方(約1638行)明確
+          // 記載「這份組織樹的職缺申請單實際上只掛在最末端的課／組層級」這個既有設計慣例，直接
+          // 掛在部級節點會打破這個沒被其他地方重新驗證過的假設；人力預算編列_新版.html自己的註解也
+          // 說明「軟體研發部習慣在部這一層保留席次」指的是HC budget編列的層級，不代表req本身
+          // 也要掛在部級——名額在部級被核准後，實際開缺時本來就會落在底下某個課，選雲端平台課
+          // 是因為這個部門目前只有這一課、二課(前端體驗課)在收案，用既有recruiter何佩珍延續同一
+          // 套慣例
+          mk("26010160","雲端維運工程師","new","何佩珍",1,1,0,0,0,0,"pending","—",undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,"2026/03/01"),
+        ]},
+        { name:"前端體驗課", level:2, orgId:"org_frontend_ux", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          // 2026-08-06修正：Tim要求「總覽的應徵者都要在人才庫有資料，兩邊要呼應」，盤點後發現
+          // applied:21跟interview:5是完全沒有真人資料撐著的展示數字——職缺詳情頁_新版.html
+          // 的SEED_CANDIDATES裡這張單一位候選人都沒有。這種「數字很大但查無此人」的情況正是
+          // Tim擔心「兩邊對不起來」的實例，改成0，等真的有人投遞這張單再用真實資料填回來，
+          // 不留假的展示數字（target/remain維持1，代表這個職缺真的還缺1人、目前還沒有人應徵）
+          mk("26010040","前端工程師 (React)","transfer","劉宇軒",1,1,0,0,0,0,"due","2026/08/05"),
+          // 凍結中的示範單：target/remain/漏斗人數全部歸零，避免影響已核對過的總覽彙總數字
+          // （188頁測試階段規定所有加總都要對得起來），凍結原因單純用來展示新的狀態徽章
+          mk("26010150","UI/UX 設計師","new","劉宇軒",0,0,0,0,0,0,"frozen","—"),
+        ]},
+      ]},
+      { name:"硬體研發部", level:1, orgId:"org_hw_dev", status:"active", supersededBy:null, supersededDate:null, children:[
+        { name:"機構設計課", level:2, orgId:"org_mech_design", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          // 2026-08-06修正：同上，applied17/interview4/offer1完全沒有真人資料撐著，職缺詳情頁
+          // 這張單一位候選人都查不到，歸零
+          mk("26009940","機構工程師","attr","高建君",2,1,0,0,0,0,"open","2026/11/20"),
+          // 2026-08-06修正：applied從9改成3——職缺詳情頁_新版.html這張單實際上只有3位具名候選人
+          // (許凱翔/鄭雅文/陳建宏)，不是9位。interview也從2改成0：3位裡沒有人卡在「面談」這關
+          // (許凱翔在履歷篩選、鄭雅文/陳建宏都在安排面談中，都還沒到stage2)，跟26010021同一套
+          // 「當前階段快照、不是累積」的口徑核對過
+          mk("26009951","電路設計工程師","new","高建君",1,1,3,0,0,0,"open","2026/12/01"),
+          // 已找到人所以主動關閉的示範單：同樣把漏斗人數歸零，只用來展示「已找到人」徽章跟過往「已過期」的差異
+          mk("26009970","硬體測試工程師","attr","高建君",0,0,0,0,0,0,"closed","2026/05/31","filled"),
+        ]},
+        { name:"測試驗證課", level:2, orgId:"org_test_verify", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          mk("26009962","測試工程師","other","高建君",4,4,0,0,0,0,"closed","2025/12/31","expired"),
+          // 2026-09-04新增：同上(見雲端平台課26010160的說明)，測試驗證課(6月/月索引5)那筆
+          // reserved示範席次原本也沒有真的申請單撐著，Tim要求全部跟這份彙總表呼應，補一張
+          // 真實示範單，沿用這個課既有的recruiter高建君
+          mk("26009980","資深測試工程師","new","高建君",1,1,0,0,0,0,"pending","—",undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,"2026/06/01"),
+        ]},
+      ]},
+      { name:"產品管理部", level:1, orgId:"org_pm", status:"active", supersededBy:null, supersededDate:null, children:[
+        { name:"PM 一課", level:2, orgId:"org_pm1", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          // 2026-08-06修正：同上，這張也是remain已經是0卻沒被正式關閉，改成closed+filled
+          // 2026-09-04新增：跟26010033同一種bug——查Tim回報的26010033時，順便盤點了其他closed+filled
+          // 的單，發現這張也中招：target被2026-08-06那次「清乾淨」一併歸零成0，但職缺詳情頁_新版.html
+          // 的canonical值是target1/remain0，人力預算編列_新版.html的HC矩陣底下也掛著這張單的1人需求。
+          // 修法比照26010033，改回target1/remain0，漏斗人數比照設為1
+          mk("26010101","資深產品經理","new","何佩珍",1,0,0,0,0,0,"closed","2026/10/15","filled"),   // AH473
+        ]},
+      ]},
+    ]},
+    // CH-191（11/24，Tim 411）：示範人資單位
+    { name:"營運總部", level:0, orgId:"org_bo", status:"active", supersededBy:null, supersededDate:null, children:[
+      { name:"人力資源部", level:1, orgId:"org_hr", status:"active", supersededBy:null, supersededDate:null, children:[
+        { name:"招募課", level:2, orgId:"org_hr_ta", status:"active", supersededBy:null, supersededDate:null, reqs:[] },
+        { name:"薪酬福利課", level:2, orgId:"org_hr_cb", status:"active", supersededBy:null, supersededDate:null, reqs:[
+          mk("26010180","薪酬管理師","new","楊惠雯",1,1,1,1,0,0,"open","2027/03/31"),
+        ]},
+      ]},
+    ]},
+  ];
+}
+/* RSLIB:END */
+</script>
+<!-- APT20:START（v776 適性測驗 20 項・7 類・1–10 分；四個頁面同一份：人才庫、職缺詳情頁、簽核收件匣、面談準備） -->
+<style id="apt20css">
+.apt20{margin-top:6px;}
+.apt20 .apt20sub{font-size:11.5px; color:#8A8079;}
+.apt20 svg{display:block; width:100% !important; max-width:380px !important; height:auto !important; margin:2px auto 0;}   /* v783：任用決定的測驗卡原本會把圖縮小 */
+#drawer .apt20 svg, .apt20 svg{max-height:none !important;}
+.apt20 .apt20hl{font-size:12.5px; line-height:1.75; margin-top:4px;}
+.apt20 .apt20hl .k{font-weight:700;} .apt20 .apt20hl .k.h{color:#2F6B4A;} .apt20 .apt20hl .k.l{color:#B33A2A;}
+.apt20 .apt20hl small{color:#8A8079; font-size:11.5px;}
+.apt20 details{margin-top:6px; border-top:1px dashed #E6DED4; padding-top:6px; font-size:12.5px;}
+.apt20 summary{color:#7A4E24; cursor:pointer;}
+.apt20 table{width:100%; border-collapse:collapse; margin-top:6px;}
+.apt20 td{padding:3px 6px; border-bottom:1px solid #F3EEE8; text-align:left; vertical-align:top;}
+.apt20 td.c{font-weight:600; width:42%;} .apt20 td.c small{display:block; font-weight:400; color:#8A8079; font-size:11px;}
+.apt20 td.n{width:34px; text-align:right; font-weight:700;} .apt20 td.n.hi{color:#2F6B4A;} .apt20 td.n.lo{color:#B33A2A;}
+.apt20 .apt20demo{font-size:11px; color:#A8A29E; margin-top:4px;}
+</style>
+<script>
+// v776（10/27，Tim：我們的適性測驗總共 20 項、分 7 類，每項 1–10 分，主要看 1–2 分和 9–10 分的）
+const APT20_CATS = [
+  { name:"個人精力輸出程度", items:["完成一件事的需求","勤奮工作的程度","成就需求的程度"] },
+  { name:"個人領導能力", items:["領導欲望","控制他人的需求","決策時的安定自在程度"] },
+  { name:"個人生活步調", items:["好動的程度","精力旺盛的程度"] },
+  { name:"個人社交傾向", items:["受人注意的需求","社交擴充的程度","歸屬團體的需求","親密與相愛的需求"] },
+  { name:"工作調整程度", items:["注重理論的傾向","對細節工作有興趣的程度","組織資料的能力"] },
+  { name:"個人情緒性質", items:["變化的需求","克制情緒的程度","防衛性的激進程度"] },
+  { name:"服從領導程度", items:["支持權威的需求","接受規範和輔導的需求"] }
+];
+const APT20_ITEMS = APT20_CATS.reduce((a, c) => a.concat(c.items), []);
+function apt20Esc(v){ return String(v == null ? "" : v).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch])); }
+// 20 個 1–10 的分數；舊的示範資料（5 項、0–100 分）換算成 20 項（標記 legacy，畫面會註明是換算的示範分數）
+function apt20Of(dims){
+  if(!Array.isArray(dims) || !dims.length) return null;
+  const n = dims.map(Number);
+  if(n.length === APT20_ITEMS.length && n.every(x => !isNaN(x))){ const v = n.map(x => Math.max(1, Math.min(10, Math.round(x)))); v.legacy = false; return v; }
+  if(n.length === 5 && n.every(x => !isNaN(x))){
+    // v777（Tim：幫我看陳怡君的測驗與面談評估）：原本換算時加了亂數，74–77 分的人被換出一堆 9、10 分、列成「特別高」，等於編出不存在的結果。
+    // 改成直接除以 10、不加亂數：舊資料就照原本的高低顯示，不會多出特別高、特別低
+    const v = APT20_ITEMS.map((_, j) => Math.max(1, Math.min(10, Math.round(n[j % 5] / 10))));
+    v.legacy = true; return v;
+  }
+  return null;
+}
+function apt20Cats(v){ let k = 0; return APT20_CATS.map(c => { const it = c.items.map(name => ({ name, v: v[k++] })); return { name:c.name, items:it, avg: Math.round(it.reduce((t, x) => t + x.v, 0) / it.length * 10) / 10 }; }); }
+function apt20Svg(cats){
+  // v1044（11/16，Tim）：星圖文字縮小（類別 18→15、分數 21→17），不再壓到圖；拿掉上面「20 項・7 類…」那行說明
+  // 卡片只有三分之一寬：類別名稱拆成兩行（前四個字一行，例如「個人精力／輸出程度」），字才放得大
+  const n = cats.length, cx = 200, cy = 180, R = 88, pt = (i, r) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }, f = p => p.map(x => x.toFixed(1)).join(",");
+  const split = t => { t = String(t); return t.length <= 5 ? [t] : [t.slice(0, 4), t.slice(4)]; };   // 前四個字一行：個人精力／輸出程度、服從領導／程度
+  let s = "";
+  for(let k = 1; k <= 5; k++) s += `<polygon points="${cats.map((_, i) => f(pt(i, R * k / 5))).join(" ")}" fill="none" stroke="#E7E0D8"/>`;
+  cats.forEach((_, i) => { const p = pt(i, R); s += `<line x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#EEE8E1"/>`; });
+  s += `<polygon points="${cats.map((c, i) => f(pt(i, R * c.avg / 10))).join(" ")}" fill="rgba(91,127,166,.22)" stroke="#5B7FA6" stroke-width="2.5"/>`;
+  cats.forEach((c, i) => { const p = pt(i, R * c.avg / 10); s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.5" fill="#5B7FA6"/>`; });
+  cats.forEach((c, i) => { const p = pt(i, R + 18), top = p[1] < cy - R * 0.9, anc = Math.abs(p[0] - cx) < 20 ? "middle" : (p[0] > cx ? "start" : "end"), L = split(c.name);
+    let y = top ? p[1] - 18 * L.length - 2 : p[1] - 4 + (p[1] > cy + 10 ? 14 : 0);
+    L.forEach(t => { s += `<text x="${p[0].toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anc}" font-size="15" fill="#57534E">${apt20Esc(t)}</text>`; y += 17; });
+    s += `<text x="${p[0].toFixed(1)}" y="${(y + 2).toFixed(1)}" text-anchor="${anc}" font-size="17" font-weight="700" fill="#3E5F84">${c.avg}</text>`; });   // v783：卡片窄的時候字也看得清楚
+  return `<svg viewBox="0 0 400 370" role="img" aria-label="適性測驗七類平均">${s}</svg>`;
+}
+// 測驗成績卡裡的適性測驗：七角星圖（每一類的平均）＋特別高／特別低的項目＋完整 20 項（收起來）
+function apt20Html(dims){
+  const v = apt20Of(dims); if(!v) return "";
+  const cats = apt20Cats(v);
+  const pick = test => cats.reduce((a, c) => a.concat(c.items.filter(x => test(x.v)).map(x => `${apt20Esc(x.name)} <b>${x.v}</b><small>（${apt20Esc(c.name)}）</small>`)), []);
+  const hi = pick(x => x >= 9), lo = pick(x => x <= 2);
+  const rows = cats.map(c => `<tr><td class="c" rowspan="${c.items.length}">${apt20Esc(c.name)}<small>平均 ${c.avg}</small></td>` + c.items.map(x => `<td>${apt20Esc(x.name)}</td><td class="n${x.v >= 9 ? " hi" : x.v <= 2 ? " lo" : ""}">${x.v}</td>`).join("</tr><tr>") + "</tr>").join("");
+  return `<div class="apt20">${apt20Svg(cats)}
+    ${hi.length || lo.length ? `<div class="apt20hl">${hi.length ? `<span class="k h">特別高（9–10 分）</span>：${hi.join("、")}` : ""}${hi.length && lo.length ? "<br>" : ""}${lo.length ? `<span class="k l">特別低（1–2 分）</span>：${lo.join("、")}` : ""}</div>` : ""}
+    <details><summary>看完整 20 項</summary><table>${rows}</table></details>
+    ${v.legacy ? `<div class="apt20demo">示範資料：由舊版 5 項分數換算</div>` : ""}</div>`;
+}
+</script>
+<!-- APT20:END -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>面談準備 — Wistron 人才招募</title>
+<style>
+/* 面談準備（應徵者端）：面談時間確認後，系統寄信給應徵者，點進來完成三項準備——
+   確認／填寫個人資料、英文測驗、適性測驗。讀寫跟職缺詳情頁同一份資料（demo_candidates），
+   這裡完成的項目，HR／主管那邊重新整理就看得到。?id=申請編號，加上 &view=mail 是那封通知信的樣子 */
+:root{--k:#1C1917;--k2:#57534E;--k3:#8C837C;--line:#E9E3DB;--line2:#F2EDE6;--acc:#C9662A;--accd:#A6501E;--accw:#FBF0E7;--ok:#2F7D57;--okw:#E8F2EC;--warn:#B4690E;--warnw:#FBF1E3;--sand:#F6F1EA;--canvas:#FAF8F5}
+*{box-sizing:border-box}
+html{zoom:1.15}
+body{margin:0;background:var(--canvas);font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif;color:var(--k);font-size:14px;-webkit-font-smoothing:antialiased}
+svg{display:block}
+button{font-family:inherit}
+.top{position:sticky;top:0;z-index:20;height:56px;background:#fff;border-bottom:1px solid var(--line2);display:flex;align-items:center;padding:0 24px;gap:20px}
+.top .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;color:var(--k);text-decoration:none}
+.top .brand i{width:20px;height:20px;border-radius:6px;background:var(--acc);display:inline-block}
+.top .back{margin-left:auto;font-size:13px;color:var(--k2);text-decoration:none;padding:6px 10px;border-radius:8px}
+.top .back:hover{background:var(--sand)}
+.wrap{max-width:900px;margin:0 auto;padding:22px 20px 40px}
+/* 標題卡＋面談資訊列 */
+.ph{background:linear-gradient(120deg,#FDF3EA 0%,#FFFFFF 65%);padding:22px 26px 26px;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px 14px 0 0;display:flex;align-items:flex-end;gap:20px}
+.crumb{font-size:12.5px;color:var(--accd);font-weight:700}
+.ph h1{font-size:23px;margin:8px 0 0;letter-spacing:.02em}
+.ph .sub{font-size:12.5px;color:var(--k3);margin-top:4px}
+.ring{margin-left:auto;display:flex;align-items:center;gap:12px}
+.ring .rt{text-align:right}.ring .rt b{font-size:13.5px}.ring .rt small{display:block;font-size:11.5px;color:var(--k3);margin-top:2px}
+.ring.all .rt b{color:var(--ok)}
+.ivbar{display:grid;grid-template-columns:auto 1fr 1fr auto;background:#fff;border:1px solid var(--line);border-top:none;border-radius:0 0 14px 14px;align-items:center}
+.ivbar>div{padding:15px 20px}.ivbar>div+div{border-left:1px solid var(--line2)}
+.ivbar .k{display:block;font-size:11.5px;color:var(--k3);margin-bottom:4px}.ivbar b{font-size:15px}
+.ivbar .calb{display:flex;gap:14px;align-items:center}
+.ivbar .addr{font-size:12px;color:var(--k2);margin-top:3px;display:block}
+.cal{width:58px;border-radius:9px;overflow:hidden;background:#fff;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.1);flex-shrink:0}
+.cal i{display:block;font-style:normal;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.12em;padding:3px 0}
+.cal b{display:block;font-size:22px !important;padding:3px 0 0;line-height:1.1}.cal small{display:block;font-size:10.5px;color:var(--k3);padding-bottom:5px}
+.join{display:inline-block;background:var(--acc);color:#fff;font-weight:700;font-size:13px;border-radius:9px;padding:10px 18px;white-space:nowrap;text-decoration:none}
+.join:hover{background:var(--accd)}
+/* 三項準備 */
+.sh{display:flex;align-items:baseline;gap:12px;margin:26px 0 12px}.sh h2{font-size:17px;margin:0}.sh span{font-size:12.5px;color:var(--k3)}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) 200px;gap:18px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px}
+.ico{width:52px;height:52px;border-radius:14px;background:var(--accw);color:var(--accd);display:flex;align-items:center;justify-content:center}
+.row.done .ico{background:var(--okw);color:var(--ok)}
+.row.wait .ico{background:var(--line2);color:var(--k3)}
+.rt1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.rt1 h3{margin:0;font-size:15.5px}.rt1 .tm{font-size:12px;color:var(--k3)}
+.st{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.st.ok{background:var(--okw);color:var(--ok)}.st.todo{background:var(--warnw);color:var(--warn)}.st.wait{background:var(--line2);color:var(--k2)}
+.rd{font-size:12.5px;color:var(--k2);margin-top:5px;line-height:1.65}
+.chips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px dashed #DCCFC2;background:var(--sand);border-radius:8px;padding:5px 6px 5px 11px;font-size:12px;color:var(--k3)}
+.chip b{font-family:ui-monospace,Consolas,monospace;color:var(--k);font-size:13px;letter-spacing:.04em}
+.chip button{font-size:11px;font-weight:700;color:var(--accd);background:#fff;border-radius:5px;padding:2px 7px;border:1px solid var(--line);cursor:pointer}
+.okt{display:inline-flex;align-items:center;gap:6px;margin-top:9px;font-size:12.5px;color:var(--ok)}
+.miss{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}.miss span{font-size:11.5px;color:var(--warn);background:var(--warnw);border-radius:6px;padding:2px 8px}
+.acts{display:flex;flex-direction:column;gap:6px}
+.b{display:block;text-align:center;border-radius:9px;padding:10px 0;font-weight:700;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--k);cursor:pointer;text-decoration:none}
+.b:hover{border-color:var(--acc)}
+.b.p{background:var(--acc);border-color:var(--acc);color:#fff}.b.p:hover{background:var(--accd)}
+.b.s{border:none;background:none;color:var(--accd);font-size:12.5px;padding:3px 0}
+.b[disabled]{opacity:.45;cursor:not-allowed}
+.empty{background:#fff;border:1px solid var(--line);border-radius:14px;padding:40px;text-align:center;color:var(--k2);line-height:1.8}
+/* 視窗 */
+.ov{position:fixed;inset:0;background:rgba(28,25,23,.45);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.dlg{background:#fff;border-radius:14px;width:560px;max-width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 16px 48px rgba(0,0,0,.25)}
+.dlg-h{padding:16px 22px 14px;border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:10px}
+.dlg-h b{font-size:15.5px}.dlg-h small{color:var(--k3);font-size:12px}
+.dlg-h a{margin-left:auto;color:var(--k3);cursor:pointer;font-size:18px;text-decoration:none}
+.dlg-b{padding:18px 22px;overflow:auto;font-size:13.5px;line-height:1.7}
+.dlg-f{padding:12px 22px 18px;border-top:1px solid var(--line2);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.dlg-f .b{padding:9px 18px}
+.kv{display:grid;grid-template-columns:96px 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.kv div{padding:9px 14px;border-top:1px solid var(--line2)}.kv div:nth-child(-n+2){border-top:none}
+.kv div:nth-child(odd){background:var(--sand);color:var(--k3);font-size:12.5px}
+.kv .none{color:var(--warn)}
+.agree{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px;color:var(--k2);cursor:pointer}
+.agree input{margin-top:3px;accent-color:var(--acc);width:16px;height:16px}
+.q{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.q p{margin:0 0 8px;font-weight:600}
+.q label{display:inline-flex;align-items:center;gap:6px;margin:0 14px 4px 0;font-size:13px;cursor:pointer}
+.q input{accent-color:var(--acc)}
+.demo{font-size:12px;color:var(--warn);background:var(--warnw);border-radius:8px;padding:7px 12px;margin-bottom:12px}
+.fld{display:block;margin-bottom:12px}.fld span{display:block;font-size:12.5px;color:var(--k2);margin-bottom:5px}
+.fld input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--k);color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:200}
+/* 通知信（?view=mail） */
+.mailwrap{max-width:560px;margin:26px auto;padding:0 16px}
+.mail{background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(60,40,20,.10);overflow:hidden;border:1px solid var(--line2)}
+.mhead{padding:12px 22px;font-size:12px;color:var(--k3);line-height:1.8;border-bottom:1px solid var(--line2);background:#FCFBF9}
+.mhead b{color:var(--k2);font-weight:600;margin-right:8px}
+.hero{background:linear-gradient(120deg,#FDF3EA 0%,#FFFFFF 70%);padding:26px 32px 24px;border-left:4px solid var(--acc);border-bottom:1px solid var(--line2)}
+.hero .brand{font-size:13px;color:var(--accd);font-weight:700;display:flex;align-items:center;gap:8px}.hero .brand i{width:16px;height:16px;border-radius:4px;background:var(--acc)}
+.hero h2{font-size:21px;margin:14px 0 6px}
+.hero p{margin:0;color:var(--k2);font-size:13px;line-height:1.7}
+.mb{padding:24px 32px 28px}
+.when{display:flex;gap:16px;align-items:center;padding:15px 18px;border-radius:12px;background:var(--sand)}
+.when .t{font-size:16px;font-weight:700}.when .d{font-size:12.5px;color:var(--k2);margin-top:3px;line-height:1.6}
+.mt{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--k3);margin:22px 0 10px}
+.ml{border:1px solid var(--line);border-radius:12px}
+.ml div{display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:13.5px}
+.ml div+div{border-top:1px solid var(--line2)}
+.ml em{font-style:normal;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--acc);color:var(--acc);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.ml small{margin-left:auto;color:var(--k3);font-size:12px}
+.cta{display:block;text-align:center;background:var(--acc);color:#fff;font-weight:700;border-radius:10px;padding:13px;margin-top:22px;letter-spacing:.06em;text-decoration:none}
+.mf{font-size:11.5px;color:var(--k3);margin-top:18px;line-height:1.75;text-align:center}
+@media (max-width:720px){
+  .row{grid-template-columns:44px 1fr}.row .acts{grid-column:1/-1}
+  .ivbar{grid-template-columns:1fr 1fr}.ivbar>div+div{border-left:none;border-top:1px solid var(--line2)}
+  .ph{flex-direction:column;align-items:flex-start}.ring{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header class="top"><a class="brand" href="應徵者首頁_新版.html#home"><i></i>Wistron 人才招募</a><a class="back" href="應徵者首頁_新版.html#home">回應徵者首頁</a></header>
+<main id="main"></main>
+<script>
+// ===== AH611（Tim：主管面談不再只限兩次，後臺「基礎資料 → 面談次數」設定最多幾次，預設 2）=====
+// 第 1、2 次沿用原本的欄位（interview／interview2、firstInterviewEvals／secondInterviewEvals），
+// 第 3 次以後依序是 interview3、interview4…／interviewEvals3、interviewEvals4…，流程跟第二次完全一樣。
+// 第 2 次以後要「真的開過」（opened）才算數，跟原本第二次面談的判斷方式一樣。
+// 這一段在每個用到的頁面各放一份（專案慣例），改一邊要每一份一起改。
+const IV_MAX_ROUNDS_KEY = "demo_interview_max_rounds";
+const IV_CN_NUM = ["零","一","二","三","四","五","六","七","八","九","十"];
+function ivRoundKey(n){ n = Number(n) || 1; return n === 1 ? "interview" : n === 2 ? "interview2" : "interview" + n; }
+function ivEvalKey(n){ n = Number(n) || 1; return n === 1 ? "firstInterviewEvals" : n === 2 ? "secondInterviewEvals" : "interviewEvals" + n; }
+function ivRoundOpened(c, n){ if(!c) return false; if(n === 1) return !!c.interview; const iv = c[ivRoundKey(n)]; return !!(iv && iv.opened); }
+function latestIvRound(c){ let n = 1; while(n < 20 && ivRoundOpened(c, n + 1)) n++; return n; }
+function ivOpenedRounds(c){ const a = []; for(let n = 1; n <= latestIvRound(c); n++) if(n === 1 || ivRoundOpened(c, n)) a.push(n); return a; }
+function ivAllRoundKeys(c){ const a = ["interview"]; for(let n = 2; n <= 20; n++){ if(c && c[ivRoundKey(n)]) a.push(ivRoundKey(n)); else if(n > 2) break; } return a; }
+function ivOrdinal(n){ n = Number(n) || 1; return `第${IV_CN_NUM[n] || n}次`; }
+function maxIvRounds(){ let v = NaN; try{ v = Number(localStorage.getItem(IV_MAX_ROUNDS_KEY)); }catch(e){} return (v >= 1 && v <= 9) ? Math.floor(v) : 2; }
+function canAddIvRound(c){ return latestIvRound(c) < maxIvRounds(); }
+// ===== AH611 共用段結束 =====
+
+
+const QS = new URLSearchParams(location.search);
+const CID = parseInt(QS.get("id") || "5", 10);
+const VIEW = QS.get("view") || "";
+const TEAMS_LINK = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_MjZhZTk4YzAtN2Y3ZC00%40thread.v2/0";
+const COMPANY_ADDR = "台北市內湖區瑞光路 XX 號 21 樓";
+const EXAM_SITE = "WHQ2025";
+const APTITUDE_DIMS = ["邏輯推理", "數理能力", "語文能力", "抗壓性", "團隊合作"];
+const SEED_REQ_MAP = {
+  "26010021": { title:"資深韌體工程師", dept:"軟體研發部／雲端平台課" },
+  "26010033": { title:"雲端後端工程師", dept:"軟體研發部／雲端平台課" },
+  "26010040": { title:"前端工程師 (React)", dept:"軟體研發部／前端體驗課" },
+  "26009940": { title:"機構工程師", dept:"機構設計課" },
+  "26009951": { title:"電路設計工程師", dept:"機構設計課" },
+  "26010101": { title:"資深產品經理", dept:"PM 一課" },
+}; try{ reqSeedList().forEach(r => { SEED_REQ_MAP[r.no] = { title:r.title, dept:r.dept }; }); }catch(e){}   /* v431：示範職缺的名稱、單位、狀態、地點…照共用來源檔 req_seed_lib.js */ try{ __orgMoveFix(SEED_REQ_MAP); }catch(e){}   /* v1082：組織異動後職缺單位跟著承接單位 */
+const WD = "日一二三四五六";
+const MON = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m])); }
+function loadCandidates(){ try{ return JSON.parse(localStorage.getItem("demo_candidates") || "null") || []; }catch(e){ return []; } }
+function saveCandidates(list){ localStorage.setItem("demo_candidates", JSON.stringify(list)); }
+function reqInfoFor(no){
+  try{ const f = JSON.parse(localStorage.getItem("demo_approved_reqs") || "[]").find(r => r.no === no); if(f) return { title:f.title || "（未填寫職務名稱）", dept:f.dept || f.submitterDept || "" }; }catch(e){}
+  return SEED_REQ_MAP[no] || { title:"（職缺資料異動中）", dept:"" };
+}
+function shortDate(){ const d = new Date(); return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`; }
+function hm(d){ return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
+function toast(t){ const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.appendChild(e); setTimeout(()=>e.remove(), 2200); }
+
+let LIST = loadCandidates();
+let C = LIST.find(x => x.id === CID);
+function persist(){ saveCandidates(LIST); }
+
+// 這次要準備的是哪一場面談：已確認、最晚的那一輪（第二次面談確認了就看第二次）
+function currentIv(c){
+  // AH611：第二次以後最新一次真的開過、已確認時間的那一場
+  const iv2 = (()=>{ for(let n = latestIvRound(c); n >= 2; n--){ const x = c[ivRoundKey(n)]; if(x && x.opened && x.confirmedSlot) return x; } return null; })();
+  return iv2 || (c.interview && c.interview.confirmedSlot ? c.interview : null);
+}
+function ivTime(iv){
+  const s = iv.confirmedSlot || {};
+  const st = s.startISO ? new Date(s.startISO) : null;
+  const en = s.endISO ? new Date(s.endISO) : (st ? new Date(st.getTime() + 3600e3) : null);
+  return { st, en, label: String(s.label || "").replace(/（應徵者提供）/g, "") };
+}
+// 三項的狀態：done／todo／wait（還沒開放）
+function profileState(c){
+  if(c.resumePending) return "fill";
+  return (c.profileConfirmedAt || c.resumeSubmittedAt) ? "done" : "todo";
+}
+function testState(c, key){
+  const t = c.assessments && c.assessments[key];
+  if(!t || t.status === "not_sent") return "wait";
+  return t.status === "completed" ? "done" : "todo";
+}
+function prepCount(c){
+  // v975（11/12，Tim 311 第四步）：個人資料在應徵送出時已經確認屬實，面談準備不再有「確認／填寫個人資料」，只算測驗
+  const s = [testState(c, "english") === "done", testState(c, "aptitude") === "done"];
+  if(profOnline(c) && c.assessments.professional.returnMode !== "bring") s.push(v920Done(c));   // v920：面談當天帶來的不算一項
+  return { done: s.filter(Boolean).length, total: s.length };
+}
+// CH-31（Tim #130）：主管安排的專業測驗是「線上」才給應徵者一張可以點的卡；紙本（面談當天現場考）或沒安排就不出現
+// v920（11/09，Tim 283）：線上專業測驗＝主管附的題目檔。應徵者在這裡下載題目、上傳作答〔交回〕；主管選「面談當天帶來」的只給題目
+function v920P(c){ return c && c.assessments && c.assessments.professional; }
+function v920Done(c){ const p = v920P(c); return !!(p && ((p.submission && p.submission.at) || p.status === "completed")); }
+function v920Due(c){
+  const p = v920P(c); if(!p || p.returnMode === "bring") return null;
+  if(p.dueMode === "date" && p.dueDate){ const d = new Date(p.dueDate + "T23:59:00"); return isNaN(d) ? null : d; }
+  const s = c.interview && c.interview.confirmedSlot && c.interview.confirmedSlot.startISO; if(!s) return null;
+  const d = new Date(s); if(isNaN(d)) return null; d.setDate(d.getDate() - 1); d.setHours(23, 59, 0, 0); return d;
+}
+function v920MD(d){ return d ? `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）` : ""; }
+function v920DL(f){ return `data:text/plain;charset=utf-8,${encodeURIComponent("（示意）題目檔：" + f.name)}`; }
+let v920Pick = [];
+function v920Open(){
+  const p = v920P(C); if(!p) return;
+  v920Pick = ((p.submission && p.submission.files) || []).slice();
+  const r = reqInfoFor(C.reqNo);
+  dlg("交回專業測驗作答", esc(r.title), `<div id="v920list"></div>
+      <label class="v920drop">＋ 上傳作答檔（可以多個；期限前可以重新上傳）<input type="file" multiple onchange="v920Add(this)"></label>
+      <div class="v920n">期限：${v920MD(v920Due(C))} 23:59　·　交回後面談主管會收到通知。</div>`,
+    `<button class="b p" onclick="v920Submit()">交回</button><button class="b" onclick="closeDlg()">取消</button>`);
+  v920List();
+}
+function v920List(){
+  const el = document.getElementById("v920list"); if(!el) return;
+  el.innerHTML = v920Pick.map((f, i) => `<div class="v920f">📄 ${esc(f.name)}<a onclick="v920Rm(${i})">移除</a></div>`).join("");
+}
+function v920Add(input){ [...(input.files || [])].forEach(f => v920Pick.push({ name:f.name, size:f.size })); input.value = ""; v920List(); }
+function v920Rm(i){ v920Pick.splice(i, 1); v920List(); }
+function v920Submit(){
+  const p = v920P(C); if(!p) return;
+  if(!v920Pick.length){ toast("請先上傳作答檔"); return; }
+  const d = v920Due(C); if(d && Date.now() > d.getTime()){ toast("已經過了交回期限"); closeDlg(); render(); return; }
+  const re = !!(p.submission && p.submission.at), at = new Date().toISOString();
+  p.submission = { files:v920Pick.slice(), at };
+  persist();
+  if(false) try{   // v1153（11/25，Tim 430）：交回不再發通知，改成主管待處理「專業測驗評分」
+    const r = reqInfoFor(C.reqNo), n = p.notify || {};
+    const N = JSON.parse(localStorage.getItem("demo_v911_notices") || "[]") || [];
+    N.push({ id:"v920sub_" + C.id + "_" + at, reqNo:C.reqNo, dept:n.dept || r.dept || "", rec:"", mgrOnly:true,
+      text:`${C.name} ${re ? "重新交回" : "交回"}專業測驗作答（${n.title || r.title}）。可以在職缺頁「測驗與面談評估」看作答檔、評分。`, at });
+    localStorage.setItem("demo_v911_notices", JSON.stringify(N));
+  }catch(e){}
+  closeDlg(); render(); toast(re ? "已重新交回" : "已交回，面談主管會收到通知評分");
+}
+function v920Row(r){
+  const p = v920P(C) || {}, bring = p.returnMode === "bring", d = v920Due(C), sub = p.submission && p.submission.at;
+  const late = !bring && !sub && p.status !== "completed" && d && Date.now() > d.getTime();
+  const st = p.status === "completed" || sub ? "done" : (bring || late) ? "wait" : "todo";
+  const pill = p.status === "completed" ? `<span class="st ok">已完成</span>` : sub ? `<span class="st ok">已交回</span>` : bring ? `<span class="st wait">面談當天帶來</span>` : late ? `<span class="st wait">已過期限</span>` : `<span class="st todo">待交回</span>`;
+  const files = (p.files || []).length ? `<div class="chips">${p.files.map(f => `<a class="chip v920dl" download="${esc(f.name)}" href="${v920DL(f)}">📄 ${esc(f.name)}<b>下載</b></a>`).join("")}</div>` : `<div class="v920n">面談主管還沒附上題目，附上之後這裡會出現。</div>`;
+  const rd = bring ? `面談主管為「${esc(r.title)}」準備的題目，請下載作答，<b>面談當天把作答帶來</b>（紙本或檔案都可以）。`
+    : late ? `已過交回期限（${v920MD(d)} 23:59），面談照常進行。`
+    : `面談主管為「${esc(r.title)}」準備的題目，請下載作答，在 <b>${v920MD(d)} 23:59</b> 前上傳交回；作答會交給面談主管參考。`;
+  const subLine = sub ? doneLine(`${(() => { const x = new Date(sub); return `${x.getMonth() + 1}/${x.getDate()} ${hm(x)}`; })()} 交回：${p.submission.files.map(f => f.name).join("、")}`) : "";
+  const soon = !bring && !sub && !late && d && d.getTime() - Date.now() < 86400e3 ? `<div class="v920soon">⏰ 明天截止，還沒交回</div>` : "";
+  const canUp = !bring && !late && p.status !== "completed";
+  return `
+    <div class="row ${st}" id="prof">
+      <div class="ico">${ICON.pen}</div>
+      <div><div class="rt1"><h3>專業測驗</h3><span class="tm">${bring ? "面談當天帶來" : d ? `${v920MD(d)} 23:59 前交回` : ""}</span>${pill}</div>
+        <div class="rd">${rd}</div>${p.note ? `<div class="v920n">主管備註：${esc(p.note)}</div>` : ""}
+        ${files}${soon}${subLine}</div>
+      <div class="acts">${canUp ? `<button class="b ${sub ? "" : "p"}" onclick="v920Open()">${sub ? "重新上傳" : "上傳作答"}</button>` : ""}</div>
+    </div>`;
+}
+function profOnline(c){ const p = c.assessments && c.assessments.professional; return !!(p && p.format === "online" && !p.arranging); }
+function examPass(c){
+  const t = c.assessments.english;
+  if(!t.examPass){ t.examPass = "231_" + String(100000 + Math.floor(Math.random() * 900000)); persist(); }
+  return t.examPass;
+}
+
+const ICON = {
+  person:`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>`,
+  doc:`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></svg>`,
+  globe:`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5M12 3.5C9.6 6.1 8.4 8.9 8.4 12s1.2 5.9 3.6 8.5"/></svg>`,
+  compass:`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>`,
+  pen:`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5l4 4L9 19H5v-4z"/><path d="M12.5 7.5l4 4"/></svg>`,
+  check:`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8.5l3 3 7-7"/></svg>`
+};
+function calHtml(d){ return d ? `<div class="cal"><i>${MON[d.getMonth()]}</i><b>${d.getDate()}</b><small>週${WD[d.getDay()]}</small></div>` : ""; }
+function ringHtml(n, total){
+  const r = 22, L = 2 * Math.PI * r, f = L * n / total;
+  return `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="${r}" fill="none" stroke="#F1E4D8" stroke-width="5"/>${n ? `<circle cx="27" cy="27" r="${r}" fill="none" stroke="${n === total ? "#2F7D57" : "#C9662A"}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 27 27)"/>` : ""}<text x="27" y="32" text-anchor="middle" fill="#1C1917" font-size="14" font-weight="700">${n}/${total}</text></svg>`;
+}
+function stPill(s){ return s === "done" ? `<span class="st ok">已完成</span>` : s === "wait" ? `<span class="st wait">尚未開放</span>` : s === "fill" ? `<span class="st todo">待填寫</span>` : `<span class="st todo">待完成</span>`; }
+function doneLine(t){ return `<div class="okt">${ICON.check}${esc(t)}</div>`; }
+
+function render(){
+  LIST = loadCandidates(); C = LIST.find(x => x.id === CID);
+  const m = document.getElementById("main");
+  if(VIEW === "mail"){ document.querySelector(".top").style.display = "none"; document.body.style.background = "#EFEBE5"; return renderMail(m); }
+  if(!C){ m.innerHTML = `<div class="wrap"><div class="empty">找不到這筆面談資料，連結可能已失效。<br>如有疑問，請與招募團隊聯繫。</div></div>`; return; }
+  const iv = currentIv(C);
+  const r = reqInfoFor(C.reqNo);
+  if(!iv){ m.innerHTML = `<div class="wrap"><div class="empty">「${esc(r.title)}」的面談時間還沒確認。<br>時間確認後，我們會寄信通知您面談前要準備的事項。</div></div>`; return; }
+  const { st, en, label } = ivTime(iv);
+  const online = iv.format !== "onsite";
+  const due = st ? new Date(st.getTime() - 86400e3) : null;
+  const cnt = prepCount(C);
+  const ps = profileState(C), es = testState(C, "english"), as = testState(C, "aptitude");
+  const a = C.assessments || {};
+  const eng = a.english || {}, apt = a.aptitude || {};
+  const missing = [["edu","學歷"],["company","工作經歷"],["phone","聯絡電話"]].filter(([k]) => !C[k] || C[k] === "—").map(x => x[1]);
+  const profRow = ps === "fill" ? `
+    <div class="row">
+      <div class="ico">${ICON.doc}</div>
+      <div><div class="rt1"><h3>填寫個人資料</h3><span class="tm">約 10 分鐘</span>${stPill("fill")}</div>
+        <div class="rd">我們還沒有您的學經歷資料，請在面談前填寫，讓面談主管先認識您。</div>
+        ${missing.length ? `<div class="miss">${missing.map(x => `<span>${x}</span>`).join("")}</div>` : ""}</div>
+      <div class="acts"><a class="b p" href="應徵者首頁_新版.html#profile/edit">開始填寫</a><!-- CH-117：補履歷一律到我的資料 --></div>
+    </div>` : `
+    <div class="row ${ps}">
+      <div class="ico">${ICON.person}</div>
+      <div><div class="rt1"><h3>確認個人資料</h3><span class="tm">約 5 分鐘</span>${stPill(ps)}</div>
+        <div class="rd">請確認學經歷、聯絡方式都是最新的，面談主管會先看這份資料。</div>
+        ${ps === "done" ? doneLine(C.profileConfirmedAt ? `${C.profileConfirmedAt} 已確認資料均屬實` : `${C.resumeSubmittedAt} 已填寫送出`) : ""}</div>
+      <div class="acts"><button class="b ${ps === "done" ? "" : "p"}" onclick="openProfile()">${ps === "done" ? "查看資料" : "確認資料"}</button></div>
+    </div>`;
+  const engRow = `
+    <div class="row ${es}">
+      <div class="ico">${ICON.globe}</div>
+      <div><div class="rt1"><h3>英文測驗</h3><span class="tm">約 30 分鐘</span>${stPill(es)}</div>
+        <div class="rd">${es === "done" ? (eng.carriedOver ? "沿用您先前應徵其他職缺時已完成的成績，這次不需要重新測驗。" : ({ toeic:1, toefl:1, ielts:1, gept:1 })[eng.source] ? `已收到您上傳的${({ toeic:"多益", toefl:"托福 iBT", ielts:"雅思", gept:"全民英檢" })[eng.source]}成績證明。` : "已收到您的測驗結果，感謝您。")
+          : es === "wait" ? "面談時間確認後開放。" : "完成後約 30 分鐘系統會收到成績；兩年內有多益、托福、雅思或全民英檢成績，可上傳證明免測。"}${es !== "done" && eng.v1141Old ? `<div style="font-size:12.5px; color:#8A4B12; background:#FFF6EA; border:1px solid #F0D9B5; border-radius:8px; padding:5px 9px; margin-top:6px;">您之前的${esc(eng.v1141Old.name)} ${esc(eng.v1141Old.score)}${eng.v1141Old.unit}${eng.v1141Old.date ? `（${esc(eng.v1141Old.date)}）` : ""}到這次送出應徵已超過兩年，這次要重新測驗</div>` : ""}</div>
+        ${es === "todo" ? `<div class="chips"><span class="chip">考場編號 <b>${EXAM_SITE}</b><button onclick="copyText('${EXAM_SITE}')">複製</button></span><span class="chip">考場密碼 <b id="pw">••••••</b><button onclick="togglePw(this)">顯示</button></span></div>` : ""}
+        ${es === "done" && eng.completedAt ? doneLine(`${eng.completedAt} 完成`) : ""}</div>
+      <div class="acts">${es === "todo" ? `<button class="b p" onclick="startEnglish()">開始測驗</button><button class="b s" onclick="openToeic()">改上傳英文檢定成績</button>` : ""}</div>
+    </div>`;
+  const aptRow = `
+    <div class="row ${as}">
+      <div class="ico">${ICON.compass}</div>
+      <div><div class="rt1"><h3>適性測驗</h3><span class="tm">約 10 分鐘</span>${stPill(as)}</div>
+        <div class="rd">${as === "done" ? (apt.carriedOver ? "沿用您先前應徵其他職缺時已完成的結果，這次不需要重新測驗。" : "已收到您的測驗結果，感謝您。")
+          : as === "wait" ? "面談時間確認後開放。" : "登入後請輸入您的應徵者編號，完成後約 15 分鐘系統會收到結果。"}</div>
+        ${as === "todo" ? `<div class="chips"><span class="chip">應徵者編號 <b>${esc(C.personId || "—")}</b><button onclick="copyText('${esc(C.personId || "")}')">複製</button></span></div>` : ""}
+        ${as === "done" && apt.completedAt ? doneLine(`${apt.completedAt} 完成`) : ""}</div>
+      <div class="acts">${as === "todo" ? `<button class="b p" onclick="startAptitude()">開始測驗</button>` : ""}</div>
+    </div>`;
+  const prof = a.professional || {}, prs = testState(C, "professional");
+  const profTestRow = !profOnline(C) ? "" : v920Row(r);
+  m.innerHTML = `<div class="wrap">
+    <div class="ph">
+      <div><div class="crumb">我的應徵　/　面談準備</div><h1>${esc(r.title)}</h1><div class="sub">${esc(C.reqNo)}${r.dept ? "・" + esc(r.dept.split("／").pop()) : ""}</div></div>
+      <div class="ring ${cnt.done === cnt.total ? "all" : ""}"><div class="rt"><b>${cnt.done === cnt.total ? "準備都完成了" : `已完成 ${cnt.done} 項，還差 ${cnt.total - cnt.done} 項`}</b>${cnt.done < cnt.total && due ? `<small>請在 ${due.getMonth()+1}/${due.getDate()}（${WD[due.getDay()]}）前完成</small>` : `<small>面談見</small>`}</div>${ringHtml(cnt.done, cnt.total)}</div>
+    </div>
+    ${""/* CH-98（11/2，Tim 243）：面談準備頁只放要完成的準備項目；面談時間／加入會議那一列拿掉，避免以為要先加入會議（Teams 連結在應徵者首頁〔查看 Teams 連結〕） */}
+    <div class="sh"><h2>面談前準備</h2><span>測驗結果會作為面談的參考</span></div>
+    ${engRow}${aptRow}${profTestRow}
+  </div>`;
+}
+
+function copyText(t){ try{ navigator.clipboard.writeText(t); }catch(e){} toast("已複製"); }
+function togglePw(btn){ const e = document.getElementById("pw"); const show = btn.textContent === "顯示"; e.textContent = show ? examPass(C) : "••••••"; btn.textContent = show ? "隱藏" : "顯示"; }
+
+// ---------- 視窗 ----------
+function dlg(title, sub, body, foot){
+  closeDlg();
+  const o = document.createElement("div"); o.className = "ov"; o.id = "ov";
+  o.innerHTML = `<div class="dlg"><div class="dlg-h"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}<a onclick="closeDlg()">✕</a></div><div class="dlg-b">${body}</div><div class="dlg-f">${foot}</div></div>`;
+  o.addEventListener("click", e => { if(e.target === o) closeDlg(); });
+  document.body.appendChild(o);
+}
+// v768（10/27，Tim 197）：工作年資用工作經歷算（全部經歷都算、期間重疊只算一次、在職中的算到今天），跟 HR 那邊同一個算法；
+// 沒有工作經歷資料才顯示自己填的
+function v768Year(c){
+  const ym = s => { const m = String(s||"").match(/^(\d{4})-(\d{1,2})/); return m ? (+m[1])*12 + (+m[2]-1) : null; };
+  const n0 = new Date(), now = n0.getFullYear()*12 + n0.getMonth();
+  const sp = ((c && c.workHistory) || []).map(w=>[ym(w && w.startYM), w && w.endYM ? ym(w.endYM) : now]).filter(x=>x[0]!=null && x[1]!=null && x[1]>=x[0]).sort((a,b)=>a[0]-b[0]);
+  if(!sp.length) return (c && c.year) || "";
+  let m = 0, cs = null, ce = null; sp.forEach(([a,b])=>{ if(ce==null || a > ce + 1){ if(ce!=null) m += ce - cs + 1; cs = a; ce = b; } else ce = Math.max(ce, b); }); if(ce!=null) m += ce - cs + 1;
+  const y = Math.floor(m/12), r = m % 12; return y ? `${y} 年${r ? ` ${r} 個月` : ""}` : `${r} 個月`;
+}
+function closeDlg(){ const o = document.getElementById("ov"); if(o) o.remove(); }
+function nowStamp(){ const d = new Date(); return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")} ${hm(d)}`; }
+
+// 確認個人資料：看一遍、勾「本人確認資料均屬實」才送得出去；資料不對的，到應徵者首頁的個人資料去改
+function openProfile(){
+  const c = C; const done = profileState(c) === "done";
+  const v = x => x && x !== "—" ? esc(x) : `<span class="none">未填寫</span>`;
+  const body = `<div class="kv">
+      <div>姓名</div><div>${esc(c.name)}${c.nameEn ? `（${esc(c.nameEn)}）` : ""}</div>
+      <div>聯絡電話</div><div>${v(c.phone)}</div>
+      <div>Email</div><div>${v(c.email)}</div>
+      <div>居住地</div><div>${v(c.loc)}</div>
+      <div>最高學歷</div><div>${v(c.edu)}</div>
+      <div>工作年資</div><div>${v(v768Year(c))}</div>
+      <div>最近工作</div><div>${v(c.company)}</div>
+      <div>專長</div><div>${v(c.skills)}</div>
+      <div>可到職</div><div>${v(c.date)}</div>
+    </div>
+    ${done ? "" : `<label class="agree"><input type="checkbox" id="agree" onchange="document.getElementById('okBtn').disabled=!this.checked">本人確認以上資料均屬實，且必要時將依要求提供相關證明文件（含正本）供查證。</label>`}`;
+  const foot = done ? `<button class="b" onclick="closeDlg()">關閉</button>`
+    : `<a class="b s" style="margin-right:auto" href="應徵者首頁_新版.html#profile">資料有誤，去修改</a><button class="b p" id="okBtn" disabled onclick="confirmProfile()">確認無誤</button><button class="b" onclick="closeDlg()">取消</button>`;
+  dlg("確認個人資料", done ? `${esc(c.profileConfirmedAt || c.resumeSubmittedAt || "")} 已確認` : "", body, foot);
+}
+function confirmProfile(){
+  C.profileConfirmedAt = nowStamp();
+  C.profileConfirmedAtISO = new Date().toISOString();
+  persist(); closeDlg(); render(); toast("已確認個人資料");
+}
+
+// ---------- 模擬測驗（示範用：正式上線是連到測驗廠商的網站，成績由對方系統串回） ----------
+const ENG_Q = [
+  { q:"Please ___ the attached report before the meeting.", o:["review","reviewing","reviewed"], a:0 },
+  { q:"The shipment was delayed ___ the typhoon.", o:["because","due to","although"], a:1 },
+  { q:"She has worked here ___ 2019.", o:["for","since","from"], a:1 },
+  { q:"Could you let me know ___ the test results are ready?", o:["when","what","which"], a:0 },
+  { q:"All engineers are required ___ the safety training.", o:["attend","attending","to attend"], a:2 }
+];
+function qHtml(list, name){
+  return list.map((x, i) => `<div class="q"><p>${i+1}. ${esc(x.q)}</p>${x.o.map((o, j) => `<label><input type="radio" name="${name}${i}" value="${j}">${esc(o)}</label>`).join("")}</div>`).join("");
+}
+function startEnglish(){
+  dlg("英文測驗", `考場 ${EXAM_SITE}`, `<div class="demo">示範用的簡短版本；正式上線會連到測驗網站，用上面的考場編號和密碼登入。</div>${qHtml(ENG_Q, "eq")}`,
+    `<button class="b p" onclick="submitEnglish()">交卷</button><button class="b" onclick="closeDlg()">取消</button>`);
+}
+function submitEnglish(){
+  let n = 0, ok = 0;
+  ENG_Q.forEach((x, i) => { const s = document.querySelector(`input[name=eq${i}]:checked`); if(s){ n++; if(Number(s.value) === x.a) ok++; } });
+  if(n < ENG_Q.length){ toast("還有題目沒作答"); return; }
+  const t = C.assessments.english;
+  ["source","engParts","toeicListening","toeicReading","toeicDate","toeicFile","toeicFileData","toeicRead","toeicEdited","v1141Old"].forEach(k => { delete t[k]; });   // v1151：這次是公司英文系統，清掉上一次上傳檢定留下的種類、聽力閱讀
+  t.source = "liveabc";
+  t.status = "completed"; t.score = String(60 + ok * 8);
+  { const L = Math.min(100, 64 + ok * 8); t.engParts = { "聽力": String(L), "閱讀": String((60 + ok * 8) * 2 - L) }; }   // v1143（11/25，Tim）：公司英文系統 LiveABC 有聽力、閱讀（示範數字；正式上線由測驗廠商串回）
+  t.completedAt = shortDate(); t.completedAtISO = new Date().toISOString(); t.completedBy = "應徵者";
+  persist(); closeDlg(); render(); toast("已交卷，感謝您");
+}
+function openToeic(){
+  dlg("上傳多益成績", "兩年內的成績", `<label class="fld"><span>多益分數</span><input id="tScore" type="number" min="10" max="990" placeholder="例如 785"></label>
+    <label class="fld"><span>測驗日期</span><input id="tDate" type="date"></label>
+    <label class="fld"><span>成績單（圖片或 PDF）</span><input id="tFile" type="file" accept="image/*,.pdf"></label>`,
+    `<button class="b p" onclick="submitToeic()">送出</button><button class="b" onclick="closeDlg()">取消</button>`);
+}
+function submitToeic(){
+  const sc = Number(document.getElementById("tScore").value), dt = document.getElementById("tDate").value, f = document.getElementById("tFile").files[0];
+  if(!sc || sc < 10 || sc > 990){ toast("請填寫 10–990 之間的多益分數"); return; }
+  if(!dt){ toast("請填寫測驗日期"); return; }
+  if(new Date(dt) < new Date(Date.now() - 2 * 365 * 86400e3)){ toast("成績超過兩年，請改參加英文測驗"); return; }
+  if(!f){ toast("請附上成績單"); return; }
+  const t = C.assessments.english;
+  Object.assign(t, { status:"completed", source:"toeic", score:String(sc), toeicDate:dt, toeicFile:f.name, completedAt:shortDate(), completedAtISO:new Date().toISOString(), completedBy:"應徵者" });
+  persist(); closeDlg(); render(); toast("已收到您的多益成績");
+}
+const APT_Q = ["遇到沒做過的問題，我會先拆成幾個小步驟", "時間很趕的時候，我還是能照順序把事情做完", "我喜歡跟不同部門的人一起完成工作", "我能清楚地用文字說明一件複雜的事", "看到一堆數字，我很快能找出其中的規律"];
+function startAptitude(){
+  const body = `<div class="demo">示範用的簡短版本；正式上線會連到測驗網站，登入後輸入應徵者編號 ${esc(C.personId || "")}。</div>` +
+    APT_Q.map((q, i) => `<div class="q"><p>${i+1}. ${esc(q)}</p>${["很不符合","不太符合","普通","還算符合","非常符合"].map((o, j) => `<label><input type="radio" name="aq${i}" value="${j}">${o}</label>`).join("")}</div>`).join("");
+  dlg("適性測驗", `應徵者編號 ${esc(C.personId || "")}`, body, `<button class="b p" onclick="submitAptitude()">交卷</button><button class="b" onclick="closeDlg()">取消</button>`);
+}
+function submitAptitude(){
+  const v = APT_Q.map((_, i) => { const s = document.querySelector(`input[name=aq${i}]:checked`); return s ? Number(s.value) : null; });
+  if(v.some(x => x === null)){ toast("還有題目沒作答"); return; }
+  // 題目對應的面向：拆解→邏輯推理、看數字→數理能力、文字說明→語文能力、時間趕→抗壓性、跨部門→團隊合作
+  // v776：正式的適性測驗是 20 項・7 類、每項 1–10 分；這裡是示範用的簡短版本，用 5 題的作答粗略推出 20 項的示範分數
+  const catAns = [v[1], v[0], v[1], v[2], v[3], v[1], v[4]];
+  const t = C.assessments.aptitude;
+  t.status = "completed"; t.dims = APT20_CATS.reduce((a, cat, k) => a.concat(cat.items.map(() => Math.max(1, Math.min(10, 2 + catAns[k] * 2 + Math.floor(Math.random() * 3) - 1)))), []);
+  t.completedAt = shortDate(); t.completedAtISO = new Date().toISOString(); t.completedBy = "應徵者";
+  persist(); closeDlg(); render(); toast("已交卷，感謝您");
+}
+
+// 專業測驗（線上）：示範題；正式上線是連到測驗廠商的網站，題目由主管依職缺出題，成績串回系統
+const PROF_Q = [
+  { q:"接手一個進度落後的專案，第一步您會先做什麼？", o:["直接加班趕工","先盤點剩下的工作與卡關原因，再排優先順序","請主管延後交期"], a:1 },
+  { q:"發現上線前的資料有異常，但時間很趕，您會？", o:["先上線再說","回報並確認影響範圍，必要時延後上線","自己默默修改"], a:1 },
+  { q:"需要其他部門配合提供資料時，最有效的做法是？", o:["寫清楚需求、用途與期限，主動追蹤","等對方有空再說","請主管去要"], a:0 },
+  { q:"要向主管說明一個技術問題，比較好的方式是？", o:["從所有細節開始講","先講結論與影響，再補細節","只給一份長報告"], a:1 },
+  { q:"同樣的錯誤反覆發生，您會優先？", o:["每次發生再處理","找出根本原因並建立檢查機制","交給別人處理"], a:1 }
+];
+function startProfessional(){
+  const r = reqInfoFor(C.reqNo);
+  dlg("專業測驗", esc(r.title), `<div class="demo">示範用的簡短版本；正式上線會連到測驗網站，題目由面談主管依職缺內容安排。</div>${qHtml(PROF_Q, "pq")}`,
+    `<button class="b p" onclick="submitProfessional()">交卷</button><button class="b" onclick="closeDlg()">取消</button>`);
+}
+function submitProfessional(){
+  let n = 0, ok = 0;
+  PROF_Q.forEach((x, i) => { const s = document.querySelector(`input[name=pq${i}]:checked`); if(s){ n++; if(Number(s.value) === x.a) ok++; } });
+  if(n < PROF_Q.length){ toast("還有題目沒作答"); return; }
+  const t = C.assessments.professional;
+  if(!t || t.format !== "online"){ closeDlg(); render(); return; }
+  t.status = "completed"; t.result = `${60 + ok * 8}分（線上測驗）`; t.completedAt = shortDate(); t.completedAtISO = new Date().toISOString(); t.completedBy = "應徵者";
+  delete t.entering;
+  persist(); closeDlg(); render(); toast("已交卷，感謝您");
+}
+
+// ---------- 通知信的樣子（HR 那邊「查看通知信」會開這個） ----------
+function renderMail(m){
+  if(!C){ m.innerHTML = `<div class="wrap"><div class="empty">找不到這筆資料。</div></div>`; return; }
+  const iv = currentIv(C); const r = reqInfoFor(C.reqNo);
+  if(!iv){ m.innerHTML = `<div class="wrap"><div class="empty">面談時間還沒確認，還沒寄出通知信。</div></div>`; return; }
+  const { st, en, label } = ivTime(iv); const online = iv.format !== "onsite";
+  const ps = profileState(C);
+  const items = [];   // v975：個人資料在應徵送出時已確認屬實，通知信不再列
+  const a = C.assessments || {};
+  if(!(a.english && a.english.carriedOver)) items.push(["英文測驗", "約 30 分鐘"]);
+  if(!(a.aptitude && a.aptitude.carriedOver)) items.push(["適性測驗", "約 10 分鐘"]);
+  if(profOnline(C)) items.push(C.assessments.professional.returnMode === "bring" ? ["專業測驗：下載題目，面談當天帶作答來", ""] : ["專業測驗：下載題目、交回作答", v920Due(C) ? `${v920MD(v920Due(C))} 23:59 前` : "面談前一天"]);
+  document.title = "面談確認通知 — Wistron 人才招募";
+  m.innerHTML = `<div class="mailwrap"><div class="mail">
+    <div class="mhead"><b>寄件者</b>Wistron 人才招募 &lt;recruit@company.com&gt;<br><b>收件者</b>${esc(C.name)} &lt;${esc(C.email || "")}&gt;<br><b>主旨</b>面談確認｜${esc(r.title)}${items.length ? `・面談前請完成 ${items.length} 項準備` : ""}</div>
+    <div class="hero"><div class="brand"><i></i>Wistron 人才招募</div><h2>${esc(C.name)} 您好，期待與您見面</h2><p>感謝您應徵「${esc(r.title)}」，您的面談時間已確認。</p></div>
+    <div class="mb">
+      <div class="when">${calHtml(st)}<div><div class="t">${st ? `${hm(st)} – ${hm(en)}` : esc(label)}</div><div class="d">${online ? "線上視訊面談・Teams 連結在應徵者首頁〔查看 Teams 連結〕" : `實體面談・${esc(COMPANY_ADDR)}`}<br>應徵者編號 ${esc(C.personId || "—")}</div></div></div>
+      ${items.length ? `<div class="mt">面談前請完成</div>
+      <div class="ml">${items.map((x, i) => `<div><em>${i+1}</em>${x[0]}<small>${x[1]}</small></div>`).join("")}</div>` : `<div class="mt">面談前不用另外準備，當天準時出席即可</div>`}
+      <a class="cta" href="面談準備_新版.html?id=${C.id}">前往面談準備　→</a>
+      <div class="mf">測驗帳號與密碼請在面談準備頁查看<br>此信件由系統自動發送，請勿直接回覆</div>
+    </div></div></div>`;
+}
+render();
+window.addEventListener("storage", e => { if(e.key === "demo_candidates" && !document.getElementById("ov")) render(); });
+</script>
+<style>/* CH-73（10/22，Tim 165）：確認個人資料改成分組雙欄 */
+.dlg.pf{width:600px}
+.pf .dlg-b{padding:4px 24px 6px}
+.pf-sec{padding:16px 0 14px;border-bottom:1px solid var(--line2)}.pf-sec:last-of-type{border-bottom:none}
+.pf-sec h4{margin:0 0 12px;font-size:12.5px;font-weight:700;color:var(--accd);letter-spacing:.06em}
+.pf-g{display:grid;grid-template-columns:1fr 1fr;gap:14px 26px}
+.pf-f .l{font-size:12px;color:var(--k3);line-height:1.4}.pf-f .v{font-size:14.5px;color:var(--k);margin-top:3px;line-height:1.5;word-break:break-word}
+.pf-f.w{grid-column:1/-1}.pf-f .none{color:var(--warn);font-size:13px}
+.pf-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}.pf-tags span{font-size:12.5px;padding:3px 10px;border-radius:6px;background:var(--sand);color:var(--k2);border:1px solid var(--line2)}
+.pf-decl{display:flex;gap:10px;align-items:flex-start;margin:4px 0 16px;padding:12px 14px;border:1px solid #F0DCCB;background:var(--accw);border-radius:10px;font-size:13px;color:var(--k2);line-height:1.65;cursor:pointer}
+.pf-decl input{margin-top:3px;accent-color:var(--acc);width:16px;height:16px;flex:none}
+.pf .dlg-f{justify-content:flex-start;background:#FCFAF7;border-radius:0 0 14px 14px}
+.pf .dlg-f .n{margin-left:auto;font-size:12.5px;color:var(--k3)}.pf .dlg-f .n a{color:var(--accd);font-weight:700;text-decoration:none}
+.pf-hst{display:inline-flex;align-items:center;gap:8px;margin-left:2px}
+.pf-hst small{color:var(--k3);font-size:12px}
+.pf-sub{display:block;font-size:12px;color:var(--k3);font-weight:400;margin-top:3px}
+</style>
+<script>/* CH-73：確認個人資料——分三組（基本資料／學歷與經歷／專長與到職）、標籤在上內容在下、兩欄；
+   確認前：聲明框＋〔確認無誤〕〔資料有誤，去修改〕（往前走的按鈕在左）；確認後：標題旁「已確認」＋時間，底下提示到我的資料修改 */
+function openProfile(){
+  const c = C; const done = profileState(c) === "done";
+  const has = x => x && x !== "—" && String(x).trim();
+  const f = (l, x, w) => `<div class="pf-f${w ? " w" : ""}"><div class="l">${l}</div><div class="v">${has(x) ? esc(x) : `<span class="none">未填寫</span>`}</div></div>`;
+  const tags = has(c.skills) ? String(c.skills).split(/[、,，;；/]+/).map(s=>s.trim()).filter(Boolean) : [];
+  const date = has(c.date) ? String(c.date).replace(/^收到\s*offer\s*(\d+)\s*天$/i, "收到 Offer 後 $1 天") : c.date;
+  const body = `
+    <div class="pf-sec"><h4>基本資料</h4><div class="pf-g">
+      ${f("姓名", c.name + (c.nameEn ? `（${c.nameEn}）` : ""))}${f("居住地", c.loc)}${f("聯絡電話", c.phone)}${f("Email", c.email)}</div></div>
+    <div class="pf-sec"><h4>學歷與經歷</h4><div class="pf-g">
+      ${f("最高學歷", c.edu, true)}${f("最近工作", c.company)}${f("工作年資", v768Year(c))}</div></div>
+    <div class="pf-sec"><h4>專長與到職</h4><div class="pf-g">
+      <div class="pf-f w"><div class="l">專長</div>${tags.length ? `<div class="pf-tags">${tags.map(t=>`<span>${esc(t)}</span>`).join("")}</div>` : `<div class="v"><span class="none">未填寫</span></div>`}</div>
+      ${f("可到職", date)}</div></div>
+    ${done ? "" : `<label class="pf-decl"><input type="checkbox" id="agree" onchange="document.getElementById('okBtn').disabled=!this.checked">本人確認以上資料均屬實，必要時將依要求提供相關證明文件（含正本）供查證。</label>`}`;
+  const foot = done
+    ? `<span class="n" style="margin-left:0;margin-right:auto">資料要更新？到 <a href="應徵者首頁_新版.html#profile">我的資料</a> 修改，HR 會看到最新內容</span><button class="b" onclick="closeDlg()">關閉</button>`
+    : `<button class="b p" id="okBtn" disabled onclick="confirmProfile()">確認無誤</button><a class="b" href="應徵者首頁_新版.html#profile">資料有誤，去修改</a><button class="b s" style="margin-left:auto" onclick="closeDlg()">稍後再說</button>`;
+  const sub = done ? `<span class="st ok">已確認</span><small>${esc(c.profileConfirmedAt || c.resumeSubmittedAt || "")}</small>` : "";
+  dlg("確認個人資料", "", body, foot);
+  const d = document.querySelector("#ov .dlg"); if(d) d.classList.add("pf");
+  const h = document.querySelector("#ov .dlg-h b");
+  if(h){ if(done) h.insertAdjacentHTML("afterend", `<span class="pf-hst">${sub}</span>`); else h.insertAdjacentHTML("beforeend", `<span class="pf-sub">面談前請確認以下資料正確，面談官會以這份資料為準</span>`); }
+}
+</script>
+
+<style>/* CH-76：確認個人資料改成完整版（跟「我的資料」同樣的內容） */
+.dlg.pf{width:680px}
+.pf-list{display:flex;flex-direction:column;gap:12px}
+.pf-it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px}
+.pf-it b{font-size:14.5px;font-weight:700;color:var(--k)}.pf-it .p{font-size:12.5px;color:var(--k3);white-space:nowrap;text-align:right}
+.pf-it .s{grid-column:1/-1;font-size:13px;color:var(--k2)}.pf-it .d{grid-column:1/-1;font-size:13px;color:var(--k2);line-height:1.7;margin-top:2px}
+.pf-lang{display:flex;align-items:baseline;gap:10px;font-size:14px}.pf-lang b{font-weight:700;min-width:44px}.pf-lang span{font-size:12.5px;color:var(--k3)}
+.pf-bio{font-size:13.5px;color:var(--k2);line-height:1.8;white-space:pre-wrap;max-height:9.2em;overflow:hidden;position:relative}
+.pf-bio.open{max-height:none}.pf-more{font-size:12.5px;color:var(--accd);font-weight:700;cursor:pointer;margin-top:4px;display:inline-block}
+.pf-sec h4 .sm{font-weight:400;color:var(--k3);letter-spacing:0;margin-left:8px;font-size:12px}
+.pf-file{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--k2);border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin:0 6px 6px 0;background:#fff}
+</style>
+<script>/* CH-76（10/22，Tim 174）：確認個人資料要全部確認——基本資料、工作經歷、學歷、語言能力、專長與證照、求職條件、自傳與附件；
+   「資料有誤，去修改」直接到我的資料的編輯畫面，存好後自動回到這裡、再打開這個視窗 */
+function pfGoEdit(){
+  try{ localStorage.setItem("demo_pf_return", JSON.stringify({ url: location.href, at: Date.now() })); }catch(e){}
+  location.href = "應徵者首頁_新版.html#profile/edit";
+}
+function openProfile(){
+  const c = C; const done = profileState(c) === "done";
+  const has = x => x != null && x !== "—" && String(x).trim() !== "";
+  const NONE = `<span class="none">未填寫</span>`;
+  const f = (l, x, w) => `<div class="pf-f${w ? " w" : ""}"><div class="l">${l}</div><div class="v">${has(x) ? esc(x) : NONE}</div></div>`;
+  const ym = s => s ? String(s).replace("-", "/") : "";
+  const sec = (t, inner, sm) => `<div class="pf-sec"><h4>${t}${sm ? `<span class="sm">${sm}</span>` : ""}</h4>${inner}</div>`;
+  // 工作經歷
+  const works = (c.workHistory || []).filter(w => w && (w.company || w.title));
+  const workHtml = works.length ? `<div class="pf-list">${works.map(w => { const p = w.startYM ? `${ym(w.startYM)} – ${w.endYM ? ym(w.endYM) : "至今"}` : (w.period || "");
+      return `<div class="pf-it"><b>${esc(w.title || "")}</b><span class="p">${esc(p)}</span><span class="s">${esc(w.company || "")}</span>${w.desc ? `<div class="d">${esc(w.desc)}</div>` : ""}</div>`; }).join("")}</div>`
+    : `<div class="pf-g">${f("最近工作", c.company, true)}</div>`;
+  // 學歷
+  const edus = (c.eduHistory || []).filter(e => e && e.school);
+  const eduHtml = edus.length ? `<div class="pf-list">${edus.map(e => `<div class="pf-it"><b>${esc(e.school)}${e.dept ? "・" + esc(e.dept) : ""}</b><span class="p">${esc(e.period || "")}</span>${e.degree ? `<span class="s">${esc(e.degree)}</span>` : ""}</div>`).join("")}</div>`
+    : `<div class="pf-g">${f("最高學歷", c.edu, true)}</div>`;
+  // 語言
+  const langs = (c.languages || []).filter(l => l && l.lang);
+  const langHtml = langs.length ? `<div class="pf-list" style="gap:8px">${langs.map(l => { const det = [["聽", l.listen], ["說", l.speak], ["讀", l.read], ["寫", l.write]].filter(x => x[1]).map(x => x[0] + " " + x[1]).join("・");
+      return `<div class="pf-lang"><b>${esc(l.lang)}</b>${esc(l.level || "未填程度")}${det ? `<span>${esc(det)}</span>` : ""}</div>`; }).join("")}</div>` : `<div class="pf-f"><div class="v">${NONE}</div></div>`;
+  // 專長、證照
+  const tags = has(c.skills) ? String(c.skills).split(/[、,，;；/]+/).map(s => s.trim()).filter(Boolean) : [];
+  const certs = (c.certs || []).filter(x => x && x.name);
+  const skillHtml = `<div class="pf-g"><div class="pf-f w"><div class="l">專長</div>${tags.length ? `<div class="pf-tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : `<div class="v">${NONE}</div>`}</div>
+      <div class="pf-f w"><div class="l">證照</div><div class="v">${certs.length ? certs.map(x => esc([x.name, x.issuer, x.ym ? ym(x.ym) + " 取得" : ""].filter(Boolean).join("・"))).join("<br>") : NONE}</div></div></div>`;
+  // 求職條件
+  const date = has(c.date) ? String(c.date).replace(/^收到\s*offer\s*(\d+)\s*天$/i, "收到 Offer 後 $1 天") : c.date;
+  const condHtml = `<div class="pf-g">${f("期望待遇", c.salary)}${f("可到職", date)}</div>`;
+  // 自傳、連結、附件
+  const lkName = { linkedin:"LinkedIn", github:"GitHub", portfolio:"作品集" };
+  const links = Object.entries(c.links || {}).filter(([k, v]) => has(v));
+  const files = [c.resumeFileName ? { title:"履歷", file:c.resumeFileName } : null].concat(c.attachments || []).filter(x => x && x.file);
+  const bio = has(c.bio) ? `<div class="pf-bio" id="pfBio">${esc(c.bio)}</div>${String(c.bio).length > 140 ? `<span class="pf-more" onclick="const b=document.getElementById('pfBio'); b.classList.toggle('open'); this.textContent=b.classList.contains('open')?'收起':'看全文';">看全文</span>` : ""}` : `<div class="v">${NONE}</div>`;
+  const docHtml = `<div class="pf-g"><div class="pf-f w"><div class="l">自傳</div>${bio}</div>
+      <div class="pf-f w"><div class="l">作品集與個人連結</div><div class="v">${links.length ? links.map(([k, v]) => `${esc(lkName[k] || k)}：${esc(v)}`).join("<br>") : NONE}</div></div>
+      <div class="pf-f w"><div class="l">履歷與附件</div>${files.length ? `<div style="margin-top:5px">${files.map(x => `<span class="pf-file">📄 ${esc(x.title || x.file)}</span>`).join("")}</div>` : `<div class="v">${NONE}</div>`}</div></div>`;
+  const body = `
+    ${sec("基本資料", `<div class="pf-g">${f("姓名", c.name + (c.nameEn ? `（${c.nameEn}）` : ""))}${f("居住地", c.loc)}${f("聯絡電話", c.phone)}${f("Email", c.email)}</div>`)}
+    ${sec("工作經歷", workHtml, has(v768Year(c)) ? "總年資 " + esc(v768Year(c)) : "")}
+    ${sec("學歷", eduHtml)}
+    ${sec("語言能力", langHtml)}
+    ${sec("專長與證照", skillHtml)}
+    ${sec("求職偏好", condHtml)}
+    ${sec("自傳與附件", docHtml)}
+    ${done ? "" : `<label class="pf-decl"><input type="checkbox" id="agree" onchange="document.getElementById('okBtn').disabled=!this.checked">本人確認以上資料均屬實，必要時將依要求提供相關證明文件（含正本）供查證。</label>`}`;
+  const foot = done
+    ? `<span class="n" style="margin-left:0;margin-right:auto">資料要更新？<a href="javascript:void(0)" onclick="pfGoEdit()">去修改我的資料</a>，存好就完成，會回到這裡</span><button class="b" onclick="closeDlg()">關閉</button>`
+    : `<button class="b p" id="okBtn" disabled onclick="confirmProfile()">確認無誤</button><button class="b" onclick="pfGoEdit()">資料有誤，去修改</button><button class="b s" style="margin-left:auto" onclick="closeDlg()">稍後再說</button>`;
+  dlg("確認個人資料", "", body, foot);
+  const d = document.querySelector("#ov .dlg"); if(d) d.classList.add("pf");
+  const h = document.querySelector("#ov .dlg-h b");
+  if(h){ if(done) h.insertAdjacentHTML("afterend", `<span class="pf-hst"><span class="st ok">已確認</span><small>${esc(c.profileConfirmedAt || c.resumeSubmittedAt || "")}</small></span>`);
+    else h.insertAdjacentHTML("beforeend", `<span class="pf-sub">面談前請確認以下資料正確，面談官會以這份資料為準</span>`); }
+}
+// 確認過又改了資料：回到「待確認」
+function profileState(c){
+  if(c.resumePending) return "fill";
+  if(c.profileReconfirm) return "todo";
+  return (c.profileConfirmedAt || c.resumeSubmittedAt) ? "done" : "todo";
+}
+(function(){ const k0 = window.confirmProfile; window.confirmProfile = function(){ if(C) delete C.profileReconfirm; return k0.apply(this, arguments); }; })();
+// 從「我的資料」改完回來：提示一下，直接打開確認視窗
+window.addEventListener("load", () => setTimeout(() => {
+  let b = null; try{ b = JSON.parse(localStorage.getItem("demo_pf_back") || "null"); localStorage.removeItem("demo_pf_back"); }catch(e){}
+  // v764（Tim 194）：從這裡按「資料有誤，去修改」、改完存好回來，就當作確認完成，不再跳出確認視窗
+  if(b && b.saved && Date.now() - (b.at || 0) < 600e3 && typeof C !== "undefined" && C){
+    delete C.profileReconfirm; C.profileConfirmedAt = nowStamp(); C.profileConfirmedAtISO = new Date().toISOString(); C.profileConfirmedBy = "edit";
+    persist(); render(); toast("資料已更新，個人資料確認完成"); }
+}, 300));
+</script>
+
+<style id="v295css">.v295pid{font-size:.82em; font-weight:500; color:#9A8F85; margin-left:6px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;}</style>
+<script id="v295js">
+/* v295（Tim 10/29 #227：「只要是人選旁邊都呈現應徵者編號，不論在哪個地方」）：
+   畫面上單獨顯示人選名字的地方（卡片、清單、標題），名字後面自動補上應徵者編號（淡灰小字）。
+   只補「整段就是一個人選名字」的位置，句子裡提到的名字不動；同一個名字對到兩個不同編號時不補，免得標錯；
+   已經有編號的地方不重複。應徵者首頁（本人看的）不放 */
+(function(){
+  const J = k => { try{ return JSON.parse(localStorage.getItem(k) || "null"); }catch(e){ return null; } };
+  let MAP = null, STAMP = "";
+  function build(){
+    const st = ["demo_candidates","demo_talent_pool","demo_talent_meta","demo_outreach"].map(k=>(localStorage.getItem(k) || "").length).join(",");
+    if(MAP && st === STAMP) return MAP; STAMP = st;
+    const m = new Map(), add = (n, id) => { n = String(n || "").trim(); id = String(id || "").trim(); if(!n || !/^[A-Z]\d{3,}$/.test(id)) return; if(!m.has(n)) m.set(n, new Set()); m.get(n).add(id); };
+    const emailPid = new Map();
+    (J("demo_candidates") || []).forEach(c=>{ if(c && c.personId){ add(c.name, c.personId); if(c.email) emailPid.set(String(c.email).toLowerCase(), c.personId); } });
+    const meta = J("demo_talent_meta") || {};
+    Object.entries(meta).forEach(([k, v])=>{ if(v && v.personId && /^e:/.test(k)) emailPid.set(k.slice(2).toLowerCase(), v.personId); });
+    (J("demo_talent_pool") || []).forEach(p=>{ if(!p) return; const id = (p.email && emailPid.get(String(p.email).toLowerCase())) || p.personId; add(p.name, id); });
+    (J("demo_outreach") || []).forEach(o=>{ if(o && o.snap && o.snap.pid) add(o.name, o.snap.pid); });
+    // 頁面自己有的人才庫清單（示範資料寫在頁面裡、還沒存進瀏覽器的）
+    try{ if(typeof allPool === "function" && typeof v42PersonId === "function") allPool().forEach(p=>{ try{ add(p.name, v42PersonId(p)); }catch(e){} }); }catch(e){}
+    MAP = m; return m;
+  }
+  const SKIP = /^(INPUT|TEXTAREA|SELECT|OPTION|SCRIPT|STYLE|SVG|TITLE|BUTTON|LABEL)$/;
+  const hasPid = el => { if(!el) return false; if(el.querySelector && el.querySelector(".v295pid,.pid,.persontag,.v240pid")) return true; return /[A-Z]\d{4}/.test(el.textContent || ""); };
+  function run(){
+    const m = build(); if(!m.size) return;
+    let ctx = null; try{ ctx = typeof window.v295Ctx === "function" ? window.v295Ctx() : null; }catch(e){}
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode(t){
+      const s = t.textContent; if(!s || s.length > 40) return NodeFilter.FILTER_REJECT;
+      // v912（11/9）：先看是不是像中文名字（不像就不用往上找），再用一次 closest 一起檢查要跳過的地方——以前每一層都 closest 一次，整頁很慢
+      if(!/^\s*[\u4e00-\u9fff]{2}/.test(s)) return NodeFilter.FILTER_REJECT;
+      const pe = t.parentElement; if(!pe || pe === document.body) return NodeFilter.FILTER_ACCEPT;
+      if(pe.closest("input,textarea,select,option,script,style,title,button,label,[contenteditable=''],[contenteditable='true'],[data-nopid]" + (window.v295SkipSel ? "," + window.v295SkipSel : ""))) return NodeFilter.FILTER_REJECT;
+      if(pe.isContentEditable) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT; } });
+    const todo = [];
+    for(let t; (t = w.nextNode());){
+      const raw = t.textContent.trim(); if(!raw) continue;
+      const mm = raw.match(/^([\u4e00-\u9fff]{2,4})(（[^）]{1,30}）|\s+[A-Za-z][A-Za-z .'\-]{1,30})?$/); if(!mm) continue;
+      let ids = m.get(mm[1]);
+      if(ids && ids.size > 1 && ctx && ctx.has(mm[1])) ids = new Set([ctx.get(mm[1])]);   // 同名不同人：用這一頁自己的範圍分辨（例如職缺頁只看這張職缺的應徵者）
+      if(!ids || ids.size !== 1) continue;
+      const par = t.parentElement; if(!par) continue;
+      // 這一格只有名字（可能接英文名）才補；句子、表格裡別的欄位不動
+      if(par.children.length > 2) continue;
+      if(hasPid(par) || (par.parentElement && par.parentElement.querySelector(":scope > .v295pid,:scope > .pid,:scope > .persontag"))) continue;
+      const nx = t.nextSibling && t.nextSibling.nodeType === 1 && /^\s*(（[^）]*）|[A-Za-z][A-Za-z .'\-]*)\s*$/.test(t.nextSibling.textContent || "") ? t.nextSibling : null;
+      todo.push([t, nx, [...ids][0]]);
+    }
+    todo.forEach(([t, nx, id])=>{ const sp = document.createElement("span"); sp.className = "v295pid"; sp.textContent = id; sp.title = "應徵者編號"; (nx || t).after(sp); });
+  }
+  let q = 0; const sched = ()=>{ if(q) return; q = setTimeout(()=>{ q = 0; if(!document.body) return; try{ obs.disconnect(); run(); }catch(e){} finally{ if(document.body) obs.observe(document.body, { childList:true, subtree:true, characterData:true }); } }, 30); };
+  const obs = new MutationObserver(sched);
+  const start = ()=>{ sched(); };
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  window.v295Run = run;
+})();
+</script>
+<style>/* CH-98：面談時間那一列拿掉後，上方標題卡四個角都要圓角 */ .ph{border-radius:14px !important}</style>
+<style>/* CH-100（11/2，Tim 245）：主管送出面談評估後，「確認個人資料」收起來（不用再做、不算進度）；測驗照舊可以補 */
+.row.c100off .ico{background:#F1EEEA !important;color:#A89A8F !important}
+.row.c100off h3{color:#8B7F76}
+.st.c100st{background:#EFEBE7;color:#8B7F76}
+.c100sub{font-size:12.5px;color:#8B7F76;margin-top:5px;line-height:1.65}
+</style>
+<script>/* CH-100：什麼叫「主管送出面談評估」——任何一次面談，有面談官送出評估（未出席的那一場不算）就算 */
+(function(){
+  const evKey = n => n === 1 ? "firstInterviewEvals" : n === 2 ? "secondInterviewEvals" : "interviewEvals" + n;
+  const ivKey = n => n === 1 ? "interview" : n === 2 ? "interview2" : "interview" + n;
+  window.c100Locked = function(c){
+    if(!c) return false;
+    for(let n = 1; n <= 20; n++){
+      const ev = c[evKey(n)], iv = c[ivKey(n)] || {};
+      if(!ev && !c[ivKey(n)]){ if(n > 2) break; continue; }
+      if(iv.noShow) continue;
+      if(ev && Object.values(ev).some(e => e && e.status === "submitted" && !e.noShow)) return true;
+    }
+    try{ const t = JSON.parse(localStorage.getItem("demo_interview_eval_tasks") || "[]") || [];
+      if(t.some(x => x && x.candidateId === c.id && x.status === "submitted" && !x.noShow && !((c[ivKey(x.round || 1)] || {}).noShow))) return true; }catch(e){}
+    return false;
+  };
+  const pc0 = window.prepCount, ps0 = window.profileState, r0 = window.render, op0 = window.openProfile;
+  prepCount = function(c){
+    const r = pc0.apply(this, arguments);
+    if(!window.c100Locked(c)) return r;
+    return r;   // v975：個人資料這一項已經拿掉，這裡不用再扣
+  };
+  function paint(){
+    if(typeof C === "undefined" || !C || !window.c100Locked(C)) return;
+    const row = [...document.querySelectorAll("#main .row")].find(r => { const h = r.querySelector("h3"); return h && /^(確認|填寫)個人資料$/.test(h.textContent.trim()); });
+    if(!row || row.dataset.c100) return;
+    row.dataset.c100 = "1";
+    const rd = row.querySelector(".rd");
+    if(ps0(C) === "done"){
+      if(rd) rd.textContent = "面談已結束，主管是依這份資料評估。";
+    } else {
+      row.classList.remove("todo", "fill"); row.classList.add("c100off");
+      const h = row.querySelector("h3"); if(h) h.textContent = "確認個人資料";
+      const pill = row.querySelector(".st"); if(pill){ pill.className = "st c100st"; pill.textContent = "不用再確認"; }
+      const tm = row.querySelector(".tm"); if(tm) tm.remove();
+      if(rd) rd.innerHTML = "面談已經結束，這一項不用再做了。<br>資料有變動，可以到「我的資料」更新，之後應徵其他職缺會用新的資料。";
+      row.querySelectorAll(".miss, .okt").forEach(x => x.remove());
+      const acts = row.querySelector(".acts"); if(acts) acts.innerHTML = "";
+    }
+  }
+  window.c100Paint = paint;
+  render = function(){ const out = r0.apply(this, arguments); try{ paint(); }catch(e){ console.error(e); } return out; };
+  if(typeof op0 === "function") openProfile = function(){
+    const out = op0.apply(this, arguments);
+    try{ if(window.c100Locked(C)){
+      const a = document.querySelector('#ov a[onclick*="pfGoEdit"]'), sp = a && a.closest(".n");
+      if(sp) sp.textContent = "面談已結束，主管是依這份資料評估。資料有變動，可以到「我的資料」更新，之後應徵其他職缺會用新的資料。";
+      document.querySelectorAll('#ov button[onclick*="pfGoEdit"], #ov #okBtn, #ov .pf-decl').forEach(x => x.remove());
+    } }catch(e){ console.error(e); }
+    return out;
+  };
+  try{ if(document.getElementById("main") && typeof C !== "undefined" && C) render(); }catch(e){}
+})();
+</script>
+
+<style id="v920css">
+.v920drop{display:block;border:1.5px dashed #D8C9B8;border-radius:10px;padding:10px 14px;color:#8a7d70;font-size:13px;cursor:pointer;background:#FFFCF8;margin-top:8px}
+.v920drop input{display:none}
+.v920f{display:flex;align-items:center;gap:8px;border:1px solid #EFE6DB;border-radius:8px;padding:6px 10px;margin:6px 0;background:#fff;font-size:13px}
+.v920f a{margin-left:auto;color:#9A8B7E;font-size:12px;text-decoration:underline;cursor:pointer}
+.v920n{font-size:12.5px;color:#9A8B7E;margin-top:8px}
+.chip.v920dl{text-decoration:none;color:var(--k2);padding:5px 11px} .chip.v920dl b{color:var(--acc);font-weight:700}
+.v920soon{margin-top:8px;font-size:12.5px;color:#B5651D;font-weight:700}
+</style>
+<script>
+/* ===== CH-119（11/11，Tim 314 後續「依你建議」）：專業測驗選「面談當天帶來」的，也算一項準備 =====
+   下載過題目就算完成（記下載時間），卡片上寫「已下載・面談當天帶來」；還沒下載寫「待下載題目」。
+   這樣畫面上有幾張卡，右上角就算幾項。主管還沒附題目的，等附了才算。 */
+(function(){
+  const bringOf = c => { const p = c && c.assessments && c.assessments.professional; return p && p.format === "online" && !p.arranging && p.returnMode === "bring" ? p : null; };
+  const pc0 = prepCount;
+  prepCount = function(c){
+    const r = pc0.apply(this, arguments);
+    const p = bringOf(c); if(!p || !(p.files || []).length) return r;
+    const done = !!(p.downloadedAt || p.status === "completed");
+    return { done: r.done + (done ? 1 : 0), total: r.total + 1 };
+  };
+  window.c119Got = function(){
+    try{ const p = bringOf(C); if(p && !p.downloadedAt){ p.downloadedAt = new Date().toISOString(); persist(); setTimeout(render, 300); } }catch(e){ console.error(e); }
+  };
+  const row0 = v920Row;
+  v920Row = function(r){
+    let h = row0.apply(this, arguments);
+    try{
+      const p = bringOf(C); if(!p) return h;
+      h = h.replace(/<a class="chip v920dl"/g, '<a class="chip v920dl" onclick="c119Got()"');
+      if(!(p.files || []).length || p.status === "completed") return h;
+      const got = !!p.downloadedAt, d = got ? new Date(p.downloadedAt) : null;
+      h = h.replace('<div class="row wait" id="prof">', `<div class="row ${got ? "done" : "todo"}" id="prof">`)
+           .replace('<span class="st wait">面談當天帶來</span>', got ? '<span class="st ok">已下載</span>' : '<span class="st todo">待下載題目</span>');
+      if(got) h = h.replace(/<\/div>(\s*<div class="acts">)/, `${doneLine(`${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} 已下載題目，面談當天把作答帶來`)}</div>$1`);
+    }catch(e){ console.error(e); }
+    return h;
+  };
+  try{ if(document.getElementById("main") && typeof C !== "undefined" && C) render(); }catch(e){}
+})();
+</script>
+<script id="v360js">
+/* v360（11/11，Tim 312）：專業測驗作答檔存內容（主管那邊才點得開）；題目下載用主管附的真的檔案
+   示範系統每個檔案上限 2 MB；超過只記檔名並提醒。跟職缺詳情頁_新版.html 的 v360 同一套規則 */
+(function(){
+  const MAX = 10 * 1024 * 1024;   /* CH-136：檔案改存大倉庫，上限放寬 */
+  v920Add = function(input){
+    const L = [...(input.files || [])], big = []; let n = 0;
+    if(!L.length) return;
+    L.forEach(f => {
+      const base = { name:f.name, size:f.size, type:f.type || "" };
+      const fin = () => { if(++n === L.length){ input.value = ""; v920List(); if(big.length) toast(`${big.join("、")} 超過 10 MB，示範系統只記檔名`); } };
+      if(f.size > MAX){ big.push(f.name); v920Pick.push(base); fin(); return; }
+      const r = new FileReader();
+      r.onload = () => { v920Pick.push(Object.assign(base, { data: r.result })); fin(); };
+      r.onerror = () => { v920Pick.push(base); fin(); };
+      r.readAsDataURL(f);
+    });
+  };
+  window.v920Add = v920Add;
+  const _dl = v920DL;
+  v920DL = function(f){ return f && f.data ? f.data : _dl.apply(this, arguments); };
+  window.v920DL = v920DL;
+  setTimeout(() => { try{ if(document.querySelector("a.v920dl")) render(); }catch(e){} }, 0);
+})();
+</script>
+<style id="v1140css">.v1140q{font-size:12.5px; color:var(--k2, #7a6e65); margin-bottom:6px;}
+.v1140k{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;}
+.v1140k button{font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid #DDD3C8; background:#fff; color:#5C534C; cursor:pointer;}
+.v1140k button.on{background:#C0632B; border-color:#C0632B; color:#fff; font-weight:700;}
+.v1140four{grid-template-columns:1fr 1fr 1fr 1fr !important;}
+.v1021f select{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #DDD3C8); border-radius:8px; box-sizing:border-box; background:#fff;}
+.v1021f select.big{font-size:18px; font-weight:700;}</style>
+<style id="v1021css">/* v1021（11/14，Tim 346）：上傳多益成績——先上傳，系統讀出分數和日期，應徵者確認或修改後送出 */
+.v1021drop{border:1.5px dashed #D9C6B5; border-radius:12px; background:#FFFBF7; text-align:center; padding:28px 16px; cursor:pointer; transition:background .15s, border-color .15s;}
+.v1021drop.over{background:#FBEFE4; border-color:#C0632B;}
+.v1021drop .ic{width:46px; height:46px; border-radius:50%; background:#F6E7DA; color:#B5652F; display:flex; align-items:center; justify-content:center; margin:0 auto 10px;}
+.v1021drop .ic svg{width:22px; height:22px;}
+.v1021drop b{display:block; font-size:15px;}
+.v1021drop .s{display:block; color:var(--k3, #9A8F85); font-size:12.5px; margin-top:4px;}
+.v1021drop .pick{display:inline-block; margin-top:12px; padding:6px 16px; border-radius:8px; border:1px solid #D9C6B5; background:#fff; color:#8F4416; font-weight:700; font-size:13px;}
+.v1021tip{font-size:12.5px; color:var(--k2, #7a6e65); margin-top:12px; line-height:1.7;}
+.v1021file{display:flex; gap:12px; align-items:center; border:1px solid #EDE6DE; border-radius:10px; padding:10px 12px;}
+.v1021file .th{width:42px; height:54px; border-radius:6px; background:linear-gradient(#fff,#f3ece4); border:1px solid #E6DCD1; display:flex; align-items:center; justify-content:center; font-size:10px; color:#9A8F85; overflow:hidden; flex:none;}
+.v1021file .th img{width:100%; height:100%; object-fit:cover;}
+.v1021file b{font-size:13.5px; word-break:break-all;} .v1021file small{display:block; font-size:12px; color:#9A8F85;}
+.v1021file a{margin-left:auto; font-size:12.5px; color:#8F4416; text-decoration:underline; cursor:pointer; white-space:nowrap;}
+.v1021scan{margin-top:16px; text-align:center; color:var(--k2, #7a6e65); font-size:13px;}
+.v1021bar{height:6px; border-radius:4px; background:#F1E8DF; overflow:hidden; margin:10px 0 8px;}
+.v1021bar i{display:block; height:100%; width:0; background:#C0632B; border-radius:4px; transition:width 1.4s ease;}
+.v1021ai{display:flex; align-items:flex-start; gap:8px; border-radius:9px; padding:8px 12px; font-size:12.5px; margin:14px 0 12px; line-height:1.6;}
+.v1021ai.ok{background:#F3F7F0; border:1px solid #DCE8D4; color:#3D6B2F;}
+.v1021ai.no{background:#FFF7ED; border:1px solid #F5D9B8; color:#9A4A12;}
+.v1021row{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+.v1021f{display:block; position:relative; margin-bottom:12px;}
+.v1021f input[type=date] ~ .tag{right:44px;}
+.v1021f input[type=number]{-moz-appearance:textfield;} .v1021f input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
+.v1021f > span{display:block; font-size:12.5px; color:var(--k2, #7a6e65); margin-bottom:5px;}
+.v1021f input{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #DDD3C8); border-radius:8px; box-sizing:border-box;}
+.v1021f input.big{font-size:20px; font-weight:700;}
+.v1021f .tag{position:absolute; right:10px; bottom:10px; font-size:11px; color:#3D6B2F; background:#E8F2E2; border-radius:6px; padding:1px 6px; pointer-events:none;}
+.v1021f .tag.ed{color:#8F4416; background:#FBEFE4;}
+.v1021f.big .tag{bottom:13px;}
+.v1021msg{font-size:12px; margin-top:4px;} .v1021msg.ok{color:#3D6B2F;} .v1021msg.bad{color:#B23B3B;}
+.v1021chk{display:flex; gap:8px; align-items:center; font-size:13px; margin-top:4px; cursor:pointer;}
+.v1021demo{font-size:11.5px; color:#92400E; background:#FEF3C7; border-radius:6px; padding:4px 8px; margin-top:10px;}
+#ov .b.p[disabled]{opacity:.45; cursor:not-allowed;}
+</style>
+<script id="v1021js">
+/* v1021（11/14，Tim 346）：上傳多益成績改成三步
+   ① 先上傳成績單（拖進來或選檔，圖片／PDF）
+   ② 讀取中（幾秒）
+   ③ 系統從成績單讀出總分、聽力、閱讀、測驗日期 → 應徵者核對，不對的直接改 → 勾「我確認…」→〔確認送出〕
+   ・讀不到：欄位空白讓應徵者自己填
+   ・聽力＋閱讀對不上總分、超過兩年：當場提醒（超過兩年不能送出）
+   ・改過系統讀出的數字會記下來，HR／主管那邊會看到「應徵者有修改」
+   ・原型沒有真的 AI：用示範數字代替讀取結果；正式上線再接 AI 讀成績單 */
+/* v1140（11/25，Tim）：除了多益，也可以上傳托福 iBT、雅思、全民英檢——先選哪一種，欄位跟檢查照那一種；一樣要兩年內的成績 */
+(function(){
+  if(typeof openToeic !== "function") return;
+  const KINDS = {
+    toeic:{ name:"多益", total:{ lab:"總分", min:10, max:990, step:1, ph:"例如 785" }, parts:[["listening","聽力",5,495],["reading","閱讀",5,495]], sum:true, demo:{ total:785, listening:410, reading:375, date:"2026-03-22" } },
+    toefl:{ name:"托福 iBT", total:{ lab:"總分", min:0, max:120, step:1, ph:"例如 95" }, parts:[["reading","閱讀",0,30],["listening","聽力",0,30],["speaking","口說",0,30],["writing","寫作",0,30]], sum:true, demo:{ total:95, reading:25, listening:24, speaking:22, writing:24, date:"2026-02-15" } },
+    ielts:{ name:"雅思", total:{ lab:"總分（Overall）", min:0, max:9, step:0.5, ph:"例如 6.5" }, parts:[["listening","聽力",0,9],["reading","閱讀",0,9],["writing","寫作",0,9],["speaking","口說",0,9]], sum:false, half:true, demo:{ total:6.5, listening:7, reading:6.5, writing:6, speaking:6.5, date:"2026-01-20" } },
+    gept:{ name:"全民英檢", level:["初級","中級","中高級","高級","優級"], demo:{ level:"中高級", date:"2025-12-06" } }
+  };
+  const S = { file:null, url:"", ai:null, kind:"toeic" };
+  const K = () => KINDS[S.kind];
+  const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  const icon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>`;
+  const foot = (ready) => `<button class="b p" id="v1021go" onclick="v1021Submit()" ${ready ? "" : "disabled"}>確認送出</button><button class="b" onclick="closeDlg()">取消</button>`;
+  const twoYears = () => new Date((Date.parse((C && C.appliedAt) || "") || Date.now()) - 730 * 86400e3);   // v1141：兩年算到這次送出應徵那天
+  const fileRow = () => `<div class="v1021file"><div class="th">${S.url && /^data:image\//.test(S.url) ? `<img src="${S.url}" alt="">` : "成績單"}</div><div><b>${esc(S.file.name)}</b><small>${K().name}・${kb(S.file.size)}</small></div><a onclick="v1021Pick()">換一份</a></div>`;
+  const kindChips = () => `<div class="v1140k">${Object.keys(KINDS).map(k => `<button type="button" class="${k === S.kind ? "on" : ""}" onclick="v1140Kind('${k}')">${KINDS[k].name}</button>`).join("")}</div>`;
+  function step1(){
+    S.file = null; S.url = ""; S.ai = null;
+    dlg("上傳英文檢定成績", "兩年內的成績", `<div class="v1140q">哪一種成績？</div>${kindChips()}
+      <div class="v1021drop" id="v1021drop" onclick="v1021Pick()"><div class="ic">${icon}</div><b>把成績單拖到這裡</b><span class="s">圖片或 PDF・一頁就好</span><span class="pick">選擇檔案</span></div>
+      <input type="file" id="v1021in" accept="image/*,.pdf" style="display:none">
+      <div class="v1021tip">上傳後系統會幫您讀出分數和測驗日期，您確認一下就好，不用自己打。</div>`, `<button class="b" onclick="closeDlg()">取消</button>`);
+    const d = document.getElementById("v1021drop"), inp = document.getElementById("v1021in");
+    inp.onchange = () => { if(inp.files[0]) got(inp.files[0]); };
+    ["dragenter","dragover"].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.add("over"); }));
+    ["dragleave","drop"].forEach(t => d.addEventListener(t, e => { e.preventDefault(); d.classList.remove("over"); }));
+    d.addEventListener("drop", e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if(f) got(f); });
+  }
+  window.v1140Kind = function(k){ if(!KINDS[k]) return; S.kind = k; document.querySelectorAll("#ov .v1140k button").forEach(b => b.classList.toggle("on", b.textContent === KINDS[k].name)); if(S.file) step3(readCard(S.file)); };
+  window.v1021Pick = function(){
+    let inp = document.getElementById("v1021in");
+    if(!inp){ inp = document.createElement("input"); inp.type = "file"; inp.id = "v1021in"; inp.accept = "image/*,.pdf"; inp.style.display = "none"; document.querySelector("#ov .dlg-b").appendChild(inp); }
+    inp.value = ""; inp.onchange = () => { if(inp.files[0]) got(inp.files[0]); }; inp.click();
+  };
+  function got(f){
+    if(!/^image\//.test(f.type) && !/\.pdf$/i.test(f.name)){ toast("請上傳圖片或 PDF"); return; }
+    S.file = f; S.url = "";
+    if(f.size <= 1.5 * 1048576){ const r = new FileReader(); r.onload = () => { S.url = String(r.result || ""); const th = document.querySelector("#ov .v1021file .th"); if(th && /^data:image\//.test(S.url)) th.innerHTML = `<img src="${S.url}" alt="">`; }; r.readAsDataURL(f); }
+    const b = document.querySelector("#ov .dlg-b"), ft = document.querySelector("#ov .dlg-f"); if(!b) return;
+    b.innerHTML = `${fileRow()}<div class="v1021scan"><div class="v1021bar"><i id="v1021bar"></i></div>正在讀取分數和測驗日期…</div>`;
+    ft.innerHTML = foot(false);
+    requestAnimationFrame(() => { const i = document.getElementById("v1021bar"); if(i) i.style.width = "100%"; });
+    const mine = f;
+    setTimeout(() => { if(S.file !== mine || !document.getElementById("ov")) return; step3(readCard(f)); }, 1600);
+  }
+  // 讀成績單：原型用示範數字代替（正式上線改成 AI 讀取）；讀不到回傳 null
+  function readCard(f){ if(/blur|模糊/i.test(f.name)) return null; return Object.assign({}, K().demo); }
+  function step3(ai){
+    S.ai = ai;
+    const b = document.querySelector("#ov .dlg-b"), ft = document.querySelector("#ov .dlg-f"); if(!b) return;
+    const k = K(), v = x => ai && ai[x] != null ? ai[x] : "";
+    const tag = ai ? `<span class="tag">從成績單讀出</span>` : "";
+    const main = k.level
+      ? `<label class="v1021f big"><span>通過級別</span><select id="v1021t" class="big"><option value="">請選擇</option>${k.level.map(l => `<option ${v("level") === l ? "selected" : ""}>${l}</option>`).join("")}</select>${tag}</label>`
+      : `<label class="v1021f big"><span>${k.total.lab}</span><input id="v1021t" class="big" type="number" min="${k.total.min}" max="${k.total.max}" step="${k.total.step}" placeholder="${k.total.ph}" value="${v("total")}">${tag}</label>`;
+    const parts = (k.parts || []).length ? `<div class="v1021row${k.parts.length > 2 ? " v1140four" : ""}">${k.parts.map(([id, lab, mn, mx]) => `<label class="v1021f"><span>${lab}</span><input id="v1140p_${id}" type="number" min="${mn}" max="${mx}" step="${k.half ? 0.5 : 1}" placeholder="${mn}–${mx}" value="${v(id)}"></label>`).join("")}</div>` : "";
+    b.innerHTML = `${kindChips()}${fileRow()}
+      ${ai ? `<div class="v1021ai ok">✦ 已從成績單讀出下面的資料，請核對；不對的地方直接改</div>` : `<div class="v1021ai no">成績單讀不太到，請您自己填一下（或〔換一份〕清楚一點的）</div>`}
+      ${main}${parts}
+      <label class="v1021f"><span>測驗日期</span><input id="v1021d" type="date" value="${v("date")}">${tag}</label>
+      <div class="v1021msg" id="v1021m"></div>
+      <label class="v1021chk"><input type="checkbox" id="v1021ok">我確認以上資料與成績單相符</label>
+      ${ai ? `<div class="v1021demo">示範：原型沒有真的讀取，先用示範數字代替；正式上線由系統讀成績單</div>` : ""}`;
+    ft.innerHTML = foot(false);
+    b.querySelectorAll("input, select").forEach(e => { e.addEventListener("input", check); e.addEventListener("change", check); });
+    check();
+  }
+  function vals(){
+    const k = K(), n = id => { const x = document.getElementById(id); return x && x.value !== "" ? Number(x.value) : null; };
+    const o = { date:(document.getElementById("v1021d") || {}).value || "", parts:{} };
+    if(k.level) o.level = (document.getElementById("v1021t") || {}).value || ""; else o.total = n("v1021t");
+    (k.parts || []).forEach(([id]) => { o.parts[id] = n("v1140p_" + id); });
+    return o;
+  }
+  function check(){
+    const k = K(), v = vals(), m = document.getElementById("v1021m"), go = document.getElementById("v1021go"); if(!m || !go) return;
+    const ai = S.ai || {};
+    const mainKey = k.level ? "level" : "total";
+    [["v1021t", mainKey],["v1021d","date"]].forEach(([id, key]) => { const el = document.getElementById(id), t = el && el.parentElement.querySelector(".tag"); if(!t) return; const ed = String((key === "level" ? v.level : key === "total" ? v.total : v.date) ?? "") !== String(ai[key] ?? ""); t.textContent = ed ? "您改過" : "從成績單讀出"; t.classList.toggle("ed", ed); });
+    let err = "", warn = "", ok = "";
+    if(k.level){ if(!v.level) err = "請選通過級別"; }
+    else if(v.total == null) err = "請填" + k.total.lab;
+    else if(v.total < k.total.min || v.total > k.total.max) err = `${k.total.lab}要在 ${k.total.min}–${k.total.max} 之間`;
+    else if(k.half && Math.round(v.total * 2) !== v.total * 2) err = "雅思分數是 0.5 分一級，例如 6.5";
+    if(!err){
+      const bad = (k.parts || []).find(([id, lab, mn, mx]) => v.parts[id] != null && (v.parts[id] < mn || v.parts[id] > mx));
+      if(bad) err = `${bad[1]}要在 ${bad[2]}–${bad[3]} 之間`;
+    }
+    if(!err){
+      if(!v.date) err = "請填測驗日期";
+      else if(new Date(v.date) > new Date()) err = "測驗日期不能晚於今天";
+      else if(new Date(v.date) < twoYears()) err = "這份成績到您送出應徵那天已超過兩年，不能使用，請改參加英文測驗";
+    }
+    if(!err){
+      if(k.sum){ const ps = (k.parts || []).map(([id]) => v.parts[id]); if(ps.every(x => x != null)){ const sm = ps.reduce((a, b) => a + b, 0); if(sm !== v.total) warn = `${k.parts.map(p => p[1]).join("＋")}＝${sm}，跟總分 ${v.total} 對不上，請再核對一次`; } }
+      ok = "✓ 兩年內，可以使用";
+    }
+    m.className = "v1021msg " + (err || warn ? "bad" : "ok"); m.textContent = err || warn || ok;
+    go.disabled = !!err || !document.getElementById("v1021ok").checked;
+  }
+  window.v1021Submit = function(){
+    const k = K(), v = vals(); check(); const go = document.getElementById("v1021go"); if(!go || go.disabled){ toast("請先核對資料並勾選確認"); return; }
+    const ai = S.ai || null, ed = [];
+    if(ai){
+      if(k.level){ if(v.level !== ai.level) ed.push("通過級別"); } else if(v.total !== ai.total) ed.push("總分");
+      (k.parts || []).forEach(([id, lab]) => { if(v.parts[id] !== ai[id]) ed.push(lab); });
+      if(v.date !== ai.date) ed.push("測驗日期");
+    }
+    const t = C.assessments.english, parts = {};
+    (k.parts || []).forEach(([id, lab]) => { if(v.parts[id] != null) parts[lab] = v.parts[id]; });
+    Object.assign(t, { status:"completed", source:S.kind, score:String(k.level ? v.level : v.total), engParts:parts,
+      toeicListening:S.kind === "toeic" ? v.parts.listening : null, toeicReading:S.kind === "toeic" ? v.parts.reading : null, toeicDate:v.date,
+      toeicFile:S.file ? S.file.name : "", toeicFileData:(S.url && S.url.length < 2100000) ? S.url : "", toeicRead:ai ? "ai" : "manual", toeicEdited:ed,
+      completedAt:shortDate(), completedAtISO:new Date().toISOString(), completedBy:"應徵者" });
+    try{ persist(); }catch(e){ t.toeicFileData = ""; persist(); }
+    closeDlg(); render(); toast(`已收到您的${k.name}成績`);
+  };
+  openToeic = step1; window.openToeic = step1;
+})();
+</script>
+<script id="c135js">
+/* ===== CH-135（11/18，Tim：面談準備〔交回〕點下去沒反應）=====
+   原因：作答檔內容存在瀏覽器裡，示範資料加上題目檔、作答檔超過瀏覽器的儲存上限，存檔失敗，畫面就停住、沒有任何提示
+   修法：存不下時改成只記檔名照樣交回，並告訴應徵者；連檔名都存不下時跳說明（請重置示範資料） */
+(function(){
+  if(typeof v920Submit !== "function") return;
+  const full = e => /quota/i.test(String(e && ((e.name || "") + (e.message || ""))));
+  const s0 = v920Submit;
+  v920Submit = function(){
+    try{ return s0.apply(this, arguments); }
+    catch(e){
+      if(!full(e)){ console.error(e); toast("交回沒有成功，請再試一次"); return; }
+      const p = v920P(C); if(!p || !p.submission) return;
+      p.submission.files = (p.submission.files || []).map(f => ({ name: f.name, size: f.size, type: f.type || "", noData: true }));
+      try{ persist(); }
+      catch(e2){ closeDlg(); dlg("交回沒有成功", "", `<div class="v920n" style="font-size:14px;line-height:1.8">瀏覽器的儲存空間已經滿了（示範系統把資料都存在瀏覽器裡），連檔名都存不進去。<br>請到總覽按「重置成初始示範資料」清出空間後再交回。正式系統存在伺服器，不會有這個問題。</div>`, `<button class="b p" onclick="closeDlg()">知道了</button>`); return; }
+      try{
+        const r = reqInfoFor(C.reqNo), n = p.notify || {}, at = p.submission.at;
+        const N = JSON.parse(localStorage.getItem("demo_v911_notices") || "[]") || [];
+        N.push({ id:"v920sub_" + C.id + "_" + at, reqNo:C.reqNo, dept:n.dept || r.dept || "", rec:"", mgrOnly:true, text:`${C.name} 交回專業測驗作答（${n.title || r.title}）。可以在職缺頁「測驗與面談評估」看作答檔、評分。`, at });
+        localStorage.setItem("demo_v911_notices", JSON.stringify(N));
+      }catch(e3){}
+      closeDlg(); render(); toast("已交回。示範系統空間不夠，作答檔只記檔名（正式系統沒有這個限制）");
+    }
+  };
+  window.v920Submit = v920Submit;
+})();
+</script>
+<style id="ch199css">
+#ov .dlg-f .c199hint{margin-right:auto;font-size:12.5px;color:var(--k3,#8C837C)}
+</style>
+<script id="ch199js">
+/* CH-199（11/30，Tim 444）：交回專業測驗作答——還沒上傳作答檔時〔交回〕灰掉按不下去，左邊寫「上傳作答檔後才能交回」
+   （原本按了只在畫面最下面閃 2 秒提示，看起來像沒反應） */
+(function(){
+  if(typeof v920List !== "function") return;
+  const sync = () => {
+    const ft = document.querySelector("#ov .dlg-f"), btn = ft && [...ft.querySelectorAll("button.b.p")].find(b => /v920Submit/.test(b.getAttribute("onclick") || ""));
+    if(!btn) return;
+    const none = !(typeof v920Pick !== "undefined" && v920Pick.length);
+    btn.disabled = none;
+    let h = ft.querySelector(".c199hint");
+    if(none && !h){ h = document.createElement("span"); h.className = "c199hint"; h.textContent = "上傳作答檔後才能交回"; ft.insertBefore(h, ft.firstChild); }
+    if(!none && h) h.remove();
+  };
+  const _l = v920List;
+  v920List = function(){ const r = _l.apply(this, arguments); try{ sync(); }catch(e){} return r; };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>招募活動</title>
+<!-- v449（11/24，Tim 306）：招募活動現場表單。學生掃 QR Code 打開，不用登入、沒有上方選單 -->
+<script id="v448evlib">
+/* EVLIB:START（招募活動的共用程式。來源是 event_lib.js，要改請改那個檔再執行 同步共用程式.py） */
+/* event_lib.js（v448，11/24，Tim）：招募活動——專案類別、活動名稱、場次（跟舊系統一樣三層），另外多記日期
+   ・專案類別＝後臺「應徵管道 › 招募活動」底下的管道（v451 起；原本 v448 的「招募活動類別」已併過去）；場次存在 demo_recruit_events
+   ・活動名稱不是另外一張表：同一個活動名稱底下的場次就是一組（HR 新增場次時可以選已有的活動名稱，或打字新增）
+   ・v451：放進人才庫時，管道記這一場的專案類別（雇主品牌活動來的記「雇主品牌招募活動」，不再一律寫校園徵才）
+   ・v449：現場表單（活動留資料_新版.html）送出的資料存在 demo_event_leads；evImportLeads() 把它們放進人才庫（同一人只留一筆）
+   ・v456（11/25，Tim）：每一場多記「主辦單位」（組織架構，看得到哪些場跟著資料權限走）和「學校／地點」（統計這個學校去了幾次、來幾個）；場次照日期＋學校自動帶出，需要時再改
+   ・v453：負責 HR 可以多位（hrs），另外加協助同仁（helpers，只看得到現場名單）；被加進來／日期改了／取消會發收件匣通知；活動後「想再聊」的人進負責 HR 的待處理
+   ・改這份之後執行 同步共用程式.py（EVLIB），會貼進後臺管理、招募活動、活動留資料、人才庫、活動現場名單、職缺詳情頁、簽核收件匣 */
+var EV_CATS_KEY = "demo_event_cats";
+var EV_KEY = "demo_recruit_events";
+var EV_CATS_DEFAULT = [
+  { id:"evc_campus", name:"校園徵才", active:true },
+  { id:"evc_school", name:"校園活動", active:true },
+  { id:"evc_brand", name:"雇主品牌招募活動", active:true },
+  { id:"evc_intern", name:"實習計畫", active:true, range:true }
+];
+// 示範場次（Tim 給的舊系統例子＋人才庫示範資料裡出現過的場）
+var EV_DEMO = [
+  { id:"ev_demo1", org:"研發事業群 R&D", place:"國立台灣大學", cat:"evc_campus", act:"2026春季校園徵才", sess:"2026/3/12國立台灣大學", date:"2026-03-12", hr:"何佩珍", hrs:["何佩珍"], mgrs:["郭建宏"], roles:["韌體開發","電路設計"], reqs:[], helpers:[], demo:true },
+  { id:"ev_demo2", org:"研發事業群 R&D", place:"國立台北科技大學", cat:"evc_campus", act:"2026春季校園徵才", sess:"2026/3/19台北科技大學", date:"2026-03-19", hr:"何佩珍", hrs:["何佩珍"], mgrs:["郭建宏","林志明"], roles:["韌體開發","電路設計","機構設計"], reqs:[], helpers:[], demo:true },
+  { id:"ev_demo3", org:"研發事業群 R&D", place:"國立成功大學", cat:"evc_campus", act:"2026春季校園徵才", sess:"2026/3/26國立成功大學", date:"2026-03-26", hr:"何佩珍", hrs:["何佩珍"], mgrs:["周佳穎"], roles:["機構設計","後端開發"], reqs:[], helpers:[], demo:true },
+  { id:"ev_demo4", org:"研發事業群 R&D", place:"南港展覽館", cat:"evc_brand", act:"Cake2026 career fair", sess:"Cake 2026 career festival", date:"2026-05-16", hr:"高建君", hrs:["高建君"], mgrs:["郭建宏"], roles:["後端開發","前端開發"], reqs:[], helpers:[], demo:true },
+  { id:"ev_demo5", org:"研發事業群 R&D", place:"（各實習單位）", cat:"evc_intern", act:"2026暑期實習", sess:"第一梯", date:"2026-07-01", dateEnd:"2026-08-31", hr:"何佩珍", hrs:["何佩珍"], mgrs:[], roles:["韌體開發","電路設計"], reqs:[], helpers:[], demo:true },
+  { id:"ev_demo6", org:"研發事業群 R&D", place:"國立清華大學", cat:"evc_campus", act:"2026秋季校園徵才", sess:"2026/12/03國立清華大學", date:"2026-12-03", hr:"高建君", hrs:["高建君"], mgrs:["陳美玲"], roles:["射頻設計","天線設計","韌體開發","電路設計"], reqs:["26010021"], helpers:[], demo:true }
+];
+function evJson(k, d){ try{ var v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } }
+// v451（Tim：「這 4 個就是招募活動類別，合併成一個」）：專案類別＝應徵管道「招募活動」分類（cat_campus）底下的管道，在後臺「應徵管道」管理
+//   類別 id 沿用原本的（evc_campus…；HR 新增的管道用管道 id），場次存的類別 id 不用改
+function evCats(all){
+  var ch = evJson("demo_recruit_channels", null), L;
+  if(Array.isArray(ch) && ch.length){
+    L = ch.filter(function(c){ return c && c.cat === "cat_campus"; }).map(function(c){ return { id:c.evcat || c.id, chId:c.id, name:c.name, active:c.active !== false, range:c.range != null ? !!c.range : c.evcat === "evc_intern" }; });
+  } else L = JSON.parse(JSON.stringify(EV_CATS_DEFAULT)).map(function(c){ c.chId = c.id === "evc_campus" ? "rc_campus" : "rc_" + c.id; return c; });
+  return all ? L : L.filter(function(c){ return c && c.active !== false; });
+}
+function evSaveCats(L){ try{ localStorage.setItem(EV_CATS_KEY, JSON.stringify(L)); }catch(e){} }
+function evCatOf(id){ var c = evCats(true).find(function(x){ return x.id === id; }); return c || { id:id, name:"（已刪除的類別）", active:false }; }
+function evList(){
+  var L = evJson(EV_KEY, null);
+  if(!Array.isArray(L)) L = JSON.parse(JSON.stringify(EV_DEMO));
+  return L.filter(function(e){ return e && !e.removed; });
+}
+// v456：學校／地點、主辦單位。舊資料沒有這兩格：學校從場次文字拆（把前面的日期拿掉），示範場次照示範資料補；主辦單位沒填＝全公司都看得到
+function evDemoOf(id){ return EV_DEMO.find(function(x){ return x.id === id; }) || null; }
+function evPlaceOf(e){
+  if(!e) return ""; if(e.place) return e.place;
+  var d = evDemoOf(e.id); if(d && d.place && d.sess === e.sess) return d.place;
+  return String(e.sess || "").replace(/^\s*\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}\s*/, "").trim();
+}
+function evOrgOf(e){ if(!e) return ""; if(e.org) return e.org; var d = evDemoOf(e.id); return d && d.org ? d.org : ""; }
+// 場次自動帶出：舊系統寫法「2026/3/19台北科技大學」（月、日不補 0）
+function evAutoSess(date, place){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date || ""); var d = m ? m[1] + "/" + Number(m[2]) + "/" + Number(m[3]) : ""; return (d + String(place || "").trim()).trim(); }
+// 這一場的學校清單（之前去過的，給「學校／地點」選）
+function evPlaces(){ var s = {}; evList().forEach(function(e){ var p = evPlaceOf(e); if(p) s[p] = (s[p] || 0) + 1; }); return Object.keys(s).sort(function(a, b){ return s[b] - s[a] || a.localeCompare(b); }); }
+function evAll(){ var L = evJson(EV_KEY, null); return Array.isArray(L) ? L : JSON.parse(JSON.stringify(EV_DEMO)); }
+function evSaveAll(L){ try{ localStorage.setItem(EV_KEY, JSON.stringify(L)); }catch(e){} }
+function evNewId(){ return "ev_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+// 新增或修改一場：e 有 id 就是修改
+function evUpsert(e, by){
+  var L = evAll(), now = new Date().toISOString();
+  if(Array.isArray(e.hrs)) e.hr = e.hrs[0] || "";   // v453：舊欄位 hr 留著＝第一位負責 HR
+  if(e.id){ var i = L.findIndex(function(x){ return x.id === e.id; }); if(i >= 0){ var before = JSON.parse(JSON.stringify(L[i])); L[i] = Object.assign({}, L[i], e, { updatedAt:now, updatedBy:by || "" }); evSaveAll(L); evNotifyDiff(before, L[i], by); return L[i]; } }
+  var n = Object.assign({ id:evNewId(), createdAt:now, createdBy:by || "" }, e); L.push(n); evSaveAll(L); evNotifyDiff(null, n, by); return n;
+}
+function evRemove(id, by){ var L = evAll(), x = L.find(function(e){ return e.id === id; }); if(x){ x.removed = true; x.removedAt = new Date().toISOString(); x.removedBy = by || ""; evSaveAll(L); evNotifyDiff(x, null, by); } }
+// ---------- v453（11/24，Tim）：負責 HR 多位、協助同仁、通知、活動後跟進 ----------
+function evHrs(e){ return !e ? [] : Array.isArray(e.hrs) ? e.hrs.filter(Boolean) : (e.hr ? [e.hr] : []); }
+function evHelpers(e){ return e && Array.isArray(e.helpers) ? e.helpers.filter(Boolean) : []; }
+var EV_ROLE_T = { hr:"負責 HR", mgr:"到場主管", helper:"協助同仁" };
+// 這場的人：{ 名字: 身分 }（同一人有兩個身分時，負責 HR ＞ 到場主管 ＞ 協助同仁）
+function evPeopleMap(e){
+  var m = {}; if(!e) return m;
+  evHelpers(e).forEach(function(n){ m[n] = "helper"; });
+  (e.mgrs || []).forEach(function(n){ if(n) m[n] = "mgr"; });
+  evHrs(e).forEach(function(n){ m[n] = "hr"; });
+  return m;
+}
+function evRoleOf(e, who){ return evPeopleMap(e)[who] || ""; }
+function evIsHrStaff(who){
+  try{ var M = JSON.parse(localStorage.getItem("demo_security_membership") || "null");
+    if(Array.isArray(M)) return M.some(function(x){ return x && x.person === who && ["recruiter","hr_lead","sysadmin"].indexOf(x.groupId) >= 0; }); }catch(err){}
+  return ["何佩珍","高建君","劉宇軒","楊惠雯","程雅慧","系統管理員帳號"].indexOf(who) >= 0;   // 權限名單還沒存過時（跟各頁預設的成員指派同一批 HR）
+}
+// 現場名單：協助同仁只看名單，不能評價（如果他本身是 HR 或這場的主管，照能評價的算）
+function evLiveMode(e, who){ var r = evRoleOf(e, who); if(r === "hr" || r === "mgr" || evIsHrStaff(who)) return "rate"; return r === "helper" ? "view" : ""; }
+// 公司同仁（跟職缺詳情頁「協助評估」「輔導員」挑人同一份：人事名單＋權限名單）
+function evStaff(){
+  var by = {}, order = [], put = function(n, u){ n = String(n || "").trim(); if(!n || /系統管理員/.test(n)) return; if(!(n in by)){ by[n] = u || ""; order.push(n); } else if(!by[n] && u) by[n] = u; };
+  try{ (JSON.parse(localStorage.getItem("demo_people") || "[]") || []).forEach(function(p){ if(p) put(p.name, p.dept); }); }catch(e){}
+  try{ (JSON.parse(localStorage.getItem("demo_security_membership") || "[]") || []).forEach(function(m){ if(m) put(m.person, m.scopeOrgName && !/全公司/.test(m.scopeOrgName) ? String(m.scopeOrgName).replace(/\s*R&D\s*$/, "") : ""); }); }catch(e){}
+  try{ if(!order.length && typeof loadSecurityMembership === "function") loadSecurityMembership().forEach(function(m){ if(m) put(m.person, m.scopeOrgName && !/全公司/.test(m.scopeOrgName) ? String(m.scopeOrgName).replace(/\s*R&D\s*$/, "") : ""); }); }catch(e){}
+  return order.map(function(n){ return { n:n, u:by[n] }; });
+}
+// 通知：被加進來（assign）、日期改了（change）、這場取消（cancel）；做這件事的人自己不收；已經結束的場次不發
+var EV_NOTE_KEY = "demo_event_notices";
+function evNotes(){ var L = evJson(EV_NOTE_KEY, []); return Array.isArray(L) ? L : []; }
+function evSaveNotes(L){ try{ localStorage.setItem(EV_NOTE_KEY, JSON.stringify(L)); }catch(e){} }
+function evNotifyDiff(before, after, by){
+  var cur = after || before; if(!cur) return;
+  if(evState(cur).k === "done" && (!before || evState(before).k === "done")) return;
+  var now = new Date().toISOString(), out = [], snap = { act:cur.act, sess:cur.sess, date:cur.date, dateEnd:cur.dateEnd || "" };
+  var A = evPeopleMap(before), B = evPeopleMap(after);
+  var push = function(kind, to, role, extra){ if(!to || to === by) return; out.push(Object.assign({ id:"evn_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), kind:kind, eventId:cur.id, to:to, role:role, at:now, by:by || "", ev:snap }, extra || {})); };
+  if(!after){ Object.keys(A).forEach(function(n){ push("cancel", n, A[n]); }); }
+  else {
+    var moved = before && ((before.date || "") !== (after.date || "") || (before.dateEnd || "") !== (after.dateEnd || ""));
+    Object.keys(B).forEach(function(n){
+      if(!(n in A)) push("assign", n, B[n]);
+      else if(moved) push("change", n, B[n], { old:{ date:before.date, dateEnd:before.dateEnd || "" } });
+    });
+  }
+  if(out.length){ var L = evNotes(); evSaveNotes(L.concat(out)); }
+}
+function evNotesFor(who){ return evNotes().filter(function(n){ return n && n.to === who && !n.readAt; }); }
+function evNoteRead(id){ var L = evNotes(), x = L.find(function(n){ return n.id === id; }); if(x){ x.readAt = new Date().toISOString(); evSaveNotes(L); } return x; }
+function evFmtSnap(s){ return evFmtDate({ date:s.date, dateEnd:s.dateEnd }) + (s.date && !s.dateEnd ? "（" + "日一二三四五六".charAt(new Date(s.date + "T00:00:00").getDay()) + "）" : ""); }
+// 後臺「通知規則」加一組「招募活動」（收件匣照這裡的開關、通知誰走）
+function evNrRegister(){
+  try{
+    if(typeof NR_EVENTS === "undefined" || typeof NR_EV === "undefined" || NR_EV.evassign) return;
+    if(typeof NR_GROUPS !== "undefined" && !NR_GROUPS.some(function(g){ return g.k === "evt"; })) NR_GROUPS.push({ k:"evt", t:"招募活動", d:"被安排參加、日期改了、取消" });
+    var roles = function(){ return [{ k:"hr", t:"負責 HR", on:true }, { k:"mgr", t:"到場主管", on:true }, { k:"helper", t:"協助同仁", on:true }]; };
+    [{ k:"evassign", g:"evt", t:"被安排參加招募活動", d:"HR 把你加進一場的負責 HR、到場主管或協助同仁（附現場名單連結）", live:"all", how:"both", fields:NR_GEN_FIELDS, tpl:NR_GEN_TPL, roles:roles() },
+     { k:"evchange", g:"evt", t:"招募活動日期改了／取消", d:"你參加的那一場改了日期，或取消了", live:"all", how:"both", fields:NR_GEN_FIELDS, tpl:NR_GEN_TPL, roles:roles() }
+    ].forEach(function(x){ NR_EVENTS.push(x); NR_EV[x.k] = x; });
+  }catch(e){}
+}
+evNrRegister();
+// 收件匣照通知規則：這一種有沒有開、這個身分有沒有勾、本人有沒有關掉
+function evNoteOn(n, who){
+  try{
+    if(typeof nrRule !== "function") return true;
+    var k = n.kind === "assign" ? "evassign" : "evchange", r = nrRule(k);
+    if(!r || r.on === false) return false;
+    if(r.roles && r.roles[n.role] && r.roles[n.role].on === false) return false;
+    if(typeof nrWant === "function" && !nrWant(k, who)) return false;
+  }catch(e){}
+  return true;
+}
+// 活動後跟進：活動結束隔天起，這場被評「想再聊」的人進負責 HR 的待處理；
+//   已經邀約過（人才庫邀約）或自己應徵了 → 自動打勾；按「不跟進」→ 打勾；全部打勾這張就消失
+function evFollowOf(e){
+  var from = e.date || "", outs = evJson("demo_outreach", []), cands = evJson("demo_candidates", []);
+  if(!Array.isArray(outs)) outs = []; if(!Array.isArray(cands)) cands = [];
+  return evLeads().filter(function(l){ return l.eventId === e.id && Object.keys(l.ratings || {}).some(function(b){ return (l.ratings[b] || {}).r === "more"; }); }).map(function(l){
+    var st = null;
+    if(l.follow && l.follow.r) st = { k:l.follow.r, by:l.follow.by, at:l.follow.at };
+    if(!st && l.poolId){ var o = outs.filter(function(x){ return x && x.poolId === l.poolId && String(x.at || "").slice(0, 10) >= from; }).pop(); if(o) st = { k:"invite", by:o.by || "", at:o.at }; }
+    if(!st){ var c = cands.filter(function(x){ return x && evSamePerson(x, l) && String(x.appliedAt || "").slice(0, 10) >= String(l.at || "").slice(0, 10); }).pop(); if(c) st = { k:"applied", by:"", at:c.appliedAt }; }
+    var notes = Object.keys(l.ratings || {}).filter(function(b){ return (l.ratings[b] || {}).r === "more"; }).map(function(b){ return { by:b, note:l.ratings[b].note || "" }; });
+    return { l:l, st:st, notes:notes };
+  });
+}
+function evFollowTasks(who){
+  var t = evToday();
+  return evList().filter(function(e){ var end = e.dateEnd || e.date; if(!end || t <= end) return false; var hrs = evHrs(e); return hrs.length ? hrs.indexOf(who) >= 0 : e.createdBy === who; }).map(function(e){
+    var items = evFollowOf(e); return { e:e, items:items, open:items.filter(function(x){ return !x.st; }).length };
+  }).filter(function(x){ return x.open > 0; });
+}
+function evFollow(leadId, r, by){ var L = evLeads(), x = L.find(function(l){ return l.id === leadId; }); if(x){ x.follow = r ? { r:r, by:by || "", at:new Date().toISOString() } : null; evSaveLeads(L); } return x; }
+// 已經用過的活動名稱（新增場次時給 HR 選）；可以只看某個類別
+function evActNames(cat){
+  var s = {}; evList().forEach(function(e){ if(!cat || e.cat === cat) s[e.act] = (s[e.act] || "") < (e.date || "") ? (e.date || "") : s[e.act]; });
+  return Object.keys(s).sort(function(a, b){ return (s[b] || "").localeCompare(s[a] || ""); });
+}
+function evYear(e){ return String(e && e.date || "").slice(0, 4); }
+function evToday(){ var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+// 狀態：還沒到＝準備中；當天（或實習期間）＝進行中；過了＝已結束
+function evState(e){
+  var t = evToday(), a = e.date || "", b = e.dateEnd || e.date || "";
+  if(!a) return { k:"none", t:"沒填日期" };
+  if(t < a) return { k:"soon", t:"準備中" };
+  if(t <= b) return { k:"now", t:"進行中" };
+  return { k:"done", t:"已結束" };
+}
+function evFmtDate(e){
+  var f = function(s){ return String(s || "").replace(/-/g, "/"); };
+  return e.dateEnd ? f(e.date) + "～" + f(e.dateEnd) : f(e.date);
+}
+
+// ---------- v449：現場表單 ----------
+var EV_LEADS_KEY = "demo_event_leads";
+// 給參加者看的職務說明：建立場次時從職務庫抄一份（roleInfo）；示範場次沒有抄的用這份
+var EV_ROLE_FALLBACK = {
+  "韌體開發":{ sub:"韌體研展", sum:"負責產品韌體開發與設備通訊整合，確保韌體在量產與現場穩定運作。" },
+  "電路設計":{ sub:"硬體研展", sum:"負責產品電路設計與驗證，確保功能、品質與成本符合規格。" },
+  "機構設計":{ sub:"機構研展", sum:"負責產品機構設計與結構驗證，支援量產階段的機構問題排除。" },
+  "後端開發":{ sub:"軟體研展", sum:"負責後端服務與 API 開發，確保服務穩定、可擴充。" },
+  "前端開發":{ sub:"軟體研展", sum:"負責產品前端介面與共用元件開發，確保使用體驗一致。" },
+  "射頻設計":{ sub:"無線射頻", sum:"負責射頻電路設計與系統整合，解決無線系統整合問題。" },
+  "天線設計":{ sub:"無線射頻", sum:"負責產品天線設計與量測，確保無線效能符合規格與認證要求。" }
+};
+var EV_REQ_FALLBACK = { "26010021":{ title:"資深韌體工程師", loc:"新竹", sub:"韌體研展", dept:"軟體研發部／雲端平台課" } };
+function evRoleInfo(e){
+  var snap = {}; (e && e.roleInfo || []).forEach(function(r){ snap[r.role] = r; });
+  return (e && e.roles || []).map(function(r){ var x = snap[r] || EV_ROLE_FALLBACK[r] || {}; return { role:r, sub:x.sub || "", sum:x.sum || "" }; });
+}
+function evReqInfo(e){
+  var snap = {}; (e && e.reqInfo || []).forEach(function(r){ snap[r.no] = r; });
+  return (e && e.reqs || []).map(function(n){ var x = snap[n] || EV_REQ_FALLBACK[n] || {}; return { no:n, title:x.title || n, loc:x.loc || "", sub:x.sub || "", dept:x.dept || "" }; });
+}
+// 現場表單的個資告知（原型示範文字；正式內容請以法務提供版本為準）
+var EV_NOTICE = { id:"ev_tw", version:1, title:"招募活動個人資料蒐集告知暨同意",
+  body:"本公司依個人資料保護法第八條規定，告知下列事項：\n一、蒐集目的：人才招募與甄選，以及在有適合的職缺或活動時與您聯繫。\n二、個人資料類別：姓名、聯絡方式、學校科系、預計畢業時間、有興趣的工作方向、履歷，以及您在本表單提供的其他資料。\n三、利用期間：自您送出起保存 2 年；期間您可以隨時請求刪除。\n四、利用對象及方式：本公司招募人員及相關用人單位主管，在招募目的範圍內使用。\n五、您的權利：您可以依個人資料保護法第三條請求查詢、閱覽、更正、停止利用或刪除您的資料，請聯絡本公司招募人員。\n六、不提供的影響：您可以自由選擇是否提供；未提供必要欄位時，我們無法記下您的資料。\n（原型示範文字，正式內容請以法務提供版本為準）" };
+function evLeads(){ var L = evJson(EV_LEADS_KEY, []); return Array.isArray(L) ? L : []; }
+function evSaveLeads(L){ try{ localStorage.setItem(EV_LEADS_KEY, JSON.stringify(L)); }catch(e){} }
+function evDigits(x){ return String(x || "").replace(/\D/g, ""); }
+function evSamePerson(a, b){
+  var ea = String(a.email || "").trim().toLowerCase(), eb = String(b.email || "").trim().toLowerCase();
+  if(ea && eb && ea !== "—" && ea === eb) return true;
+  var pa = evDigits(a.phone), pb = evDigits(b.phone);
+  return pa.length >= 8 && pa === pb;
+}
+// 同一場同一人（Email 或手機一樣）再填一次＝更新那一筆，不多一筆
+function evSubmitLead(lead){
+  var L = evLeads(), now = new Date().toISOString();
+  var old = L.find(function(x){ return x.eventId === lead.eventId && evSamePerson(x, lead); });
+  if(old){ Object.assign(old, lead, { id:old.id, at:old.at, updatedAt:now, importedAt:null, why:"again" }); evSaveLeads(L); return { lead:old, again:true }; }
+  var n = Object.assign({ id:"lead_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at:now }, lead); L.push(n); evSaveLeads(L); return { lead:n, again:false };
+}
+function evUpdateLead(id, patch){ var L = evLeads(), x = L.find(function(l){ return l.id === id; }); if(x){ Object.assign(x, patch, { importedAt:null, why:x.poolId ? "apply" : (x.why || "") }); evSaveLeads(L); } return x; }
+// 第二步「現在就投遞」：這場有主打職缺，而且他找實習、或半年內（含已經）畢業
+function evApplyEligible(e, lead){
+  if(!e || !(e.reqs || []).length || !lead) return false;
+  if(lead.want === "實習") return true;
+  var g = String(lead.gradYM || ""); if(!/^\d{4}-\d{2}$/.test(g)) return false;
+  var d = new Date(), lim = new Date(d.getFullYear(), d.getMonth() + 6, 1);
+  var limYM = lim.getFullYear() + "-" + String(lim.getMonth() + 1).padStart(2, "0");
+  return g <= limYM;
+}
+// 依系所把可能相關的職務排前面（只是排序，不幫他選）
+var EV_DEPT_SUBS = [
+  [/電機|電子|電信|通訊/, ["硬體研展","無線射頻","韌體研展","光電研展"]],
+  [/資工|資訊|資科|軟體|資管/, ["軟體研展","韌體研展","資料科學"]],
+  [/機械|動機|工設|工業設計|材料/, ["機構研展","綠能材料"]],
+  [/光電|物理/, ["光電研展","無線射頻"]],
+  [/聲|音/, ["聲學研展"]],
+  [/統計|數學|資料/, ["資料科學","軟體研展"]]
+];
+function evRankRoles(roles, dept){
+  var hit = []; EV_DEPT_SUBS.forEach(function(x){ if(x[0].test(String(dept || ""))) hit = hit.concat(x[1]); });
+  var rank = function(r){ var i = hit.indexOf(r.sub); return i < 0 ? 99 : i; };
+  return roles.map(function(r, i){ return { r:r, i:i }; }).sort(function(a, b){ return rank(a.r) - rank(b.r) || a.i - b.i; }).map(function(x){ return x.r; });
+}
+function evFormUrl(id){ try{ return new URL("./活動留資料_新版.html?ev=" + encodeURIComponent(id), location.href).href; }catch(e){ return "./活動留資料_新版.html?ev=" + encodeURIComponent(id); } }
+function evName(e){ return e ? (e.act + "｜" + e.sess) : ""; }
+// 把現場表單的資料放進人才庫（人才庫還沒建立時先不動，下次打開人才庫、招募活動時再放）
+//   ・Email 或手機一樣＝同一人：不新建，往來紀錄多一筆「參加活動」，同意時間更新
+//   ・請勿聯繫／已依請求刪除的人：不放進去，只在這筆記一句
+//   ・有投遞：在他的應徵紀錄加一筆（職缺頁打開時會接手，跟人才庫指派同一套）
+function evImportLeads(){
+  var pool = evJson("demo_talent_pool", null); if(!Array.isArray(pool)) return 0;
+  var meta = evJson("demo_talent_meta", {}); if(!meta || typeof meta !== "object") meta = {};
+  var L = evLeads(), n = 0, today = evToday(), md = today.slice(5).replace("-", "/");
+  var cands = evJson("demo_candidates", null), candsChanged = false;
+  var key = function(p){ var e = (p.email && p.email !== "—") ? String(p.email).trim().toLowerCase() : ""; return e ? "e:" + e : "i:" + p.id; };
+  var add730 = function(d){ var x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + 730); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+  L.forEach(function(ld){
+    if(ld.importedAt) return;
+    var e = evAll().find(function(x){ return x.id === ld.eventId; }); var nm = e ? evName(e) : "（活動）";
+    var chn = e ? evCatOf(e.cat).name : "校園徵才";   // v451：管道記這一場的專案類別（應徵管道「招募活動」底下）
+    var day = String(ld.updatedAt || ld.at || "").slice(0, 10) || today;
+    var p = pool.find(function(x){ return evSamePerson(x, ld); });
+    var m;
+    if(p){
+      m = meta[key(p)] || {};
+      if(p.status === "do_not_contact" || p.erased || m.erased){ ld.importedAt = new Date().toISOString(); ld.poolId = p.id; ld.importNote = "人才庫裡是請勿聯繫／已刪除，沒有放進去"; n++; return; }
+    } else {
+      p = { id:"tp_ev_" + ld.id, name:ld.name, phone:ld.phone || "—", email:ld.email || "—", edu:[ld.school, ld.dept].filter(Boolean).join("・") || "—", skills:[],
+        source:chn, sourceNote:nm + " 現場留資料", status:"pool", consentGivenAt:null, consentExpiresAt:null, linkedCandidateId:null, applications:[], createdAt:md, updatedAt:md };
+      pool.push(p); m = { entry:"apply", channel:chn, firstAt:day, campus:nm };
+    }
+    var roles = (ld.roles || []).length ? ld.roles.join("、") : "還不確定";
+    m.eventIds = (m.eventIds || []).concat(m.eventIds && m.eventIds.indexOf(ld.eventId) >= 0 ? [] : [ld.eventId]);
+    m.school = ld.school; m.dept = ld.dept; m.degree = ld.degree; m.gradYM = ld.gradYM; m.want = ld.want; m.rdss = ld.rdss || ""; m.eventRoles = ld.roles || [];
+    // 往來紀錄：第一次放進來寫「參加活動」；同一場再填一次寫「更新資料」；只是補投遞就不另外寫
+    var ixNote = nm + "：留資料（想了解：" + roles + "；" + ld.want + "；預計 " + String(ld.gradYM || "").replace("-", "/") + " 畢業）";
+    m.interactions = m.interactions || [];
+    if(!ld.poolId) m.interactions.push({ at:day, by:ld.name, type:"參加活動", note:ixNote });
+    else if(ld.why === "again") m.interactions.push({ at:day, by:ld.name, type:"參加活動", note:ixNote.replace("：留資料", "：再填一次，資料更新") });
+    meta[key(p)] = m;
+    if(ld.consent && ld.consent.at){ p.consentGivenAt = String(ld.consent.at).slice(0, 10); p.consentExpiresAt = add730(p.consentGivenAt); }
+    // v451：現場投遞＝本人自己應徵——直接建一筆應徵者（管道＝這一場的專案類別、哪一場），人才庫應徵紀錄連到這一筆。
+    //   以前只寫人才庫的應徵紀錄，打開人才庫時會被當成「從人才庫邀約」（推薦人寫成本人），不對
+    //   應徵者名單還沒建立時（從沒打開過有應徵者的頁面）先不放，下次再放
+    var pend = false;
+    (ld.apply || []).forEach(function(a){
+      p.applications = p.applications || [];
+      if(p.applications.some(function(x){ return x.reqNo === a.no && x.result === "進行中"; })) return;
+      if(!Array.isArray(cands)){ pend = true; return; }
+      var day0 = String(a.at || day).slice(0, 10), c = cands.find(function(x){ return x && x.reqNo === a.no && evSamePerson(x, p); });
+      if(!c){
+        var ci = e ? evCats(true).find(function(k){ return k.id === e.cat; }) : null;
+        c = { id:(cands.length ? Math.max.apply(null, cands.map(function(x){ return Number(x && x.id) || 0; })) : 0) + 1, name:p.name, src:chn, chanId:ci ? ci.chId : undefined, chanDetail:chn + "・" + nm,
+          stage:0, updated:day0.slice(5).replace("-", "/"), note:"在招募活動現場投遞，履歷篩選中", phone:p.phone || "—", email:p.email || "—", edu:p.edu || "—", year:"—", date:"—", company:"應屆畢業",
+          skills:"—", salary:"面議", loc:"—", status:"active", reqNo:a.no, talentPoolId:p.id, appliedAt:String(a.at || new Date().toISOString()), eventId:ld.eventId, resumeFile:ld.resume || "" };
+        cands.push(c); candsChanged = true;
+      } else if(!c.talentPoolId){ c.talentPoolId = p.id; candsChanged = true; }
+      p.applications.push({ reqNo:a.no, reqTitle:a.title, dept:a.dept || "", appliedDate:day0, stage:"履歷篩選", result:"進行中", candidateId:c.id, addedBy:"", addedAt:day0, addNote:nm + " 現場投遞（本人應徵）" });
+      p.status = "in_process";
+    });
+    p.updatedAt = md;
+    evRatingsToMeta(m, ld, nm);   // v450：到場主管的現場評價
+    ld.poolId = p.id; ld.why = ""; n++;
+    if(!pend) ld.importedAt = new Date().toISOString();
+  });
+  if(n){ try{ localStorage.setItem("demo_talent_pool", JSON.stringify(pool)); localStorage.setItem("demo_talent_meta", JSON.stringify(meta)); if(candsChanged) localStorage.setItem("demo_candidates", JSON.stringify(cands)); }catch(e){} evSaveLeads(L); }
+  return n;
+}
+// ---------- v450：到場主管現場名單、評價 ----------
+var EV_RATES = { more:"想再聊", ok:"普通", no:"不適合" };
+// 評價寫進人才檔案的往來紀錄（同一位主管對同一個人在同一場只留一筆，改評價就更新那一筆）
+function evRatingsToMeta(m, ld, nm){
+  m.interactions = m.interactions || [];
+  Object.keys(ld.ratings || {}).forEach(function(by){
+    var x = ld.ratings[by]; if(!x || !x.r) return;
+    var key = "evr:" + ld.id + ":" + by, note = nm + "：" + (EV_RATES[x.r] || x.r) + (x.note ? "（" + x.note + "）" : "");
+    var old = m.interactions.find(function(i){ return i && i.evKey === key; });
+    if(old){ old.note = note; old.at = String(x.at || "").slice(0, 10) || old.at; old.rate = x.r; }
+    else m.interactions.push({ at:String(x.at || "").slice(0, 10), by:by, type:"活動現場評價", note:note, evKey:key, rate:x.r });
+  });
+}
+// 主管按評價／寫備註：存在這筆留資料上；已經在人才庫的，往來紀錄同步更新
+function evRate(leadId, by, patch){
+  var L = evLeads(), ld = L.find(function(l){ return l.id === leadId; }); if(!ld || !by) return null;
+  ld.ratings = ld.ratings || {}; var cur = ld.ratings[by] || {};
+  ld.ratings[by] = Object.assign({}, cur, patch, { at:new Date().toISOString() });
+  if(!ld.ratings[by].r && !ld.ratings[by].note) delete ld.ratings[by];
+  evSaveLeads(L);
+  if(ld.poolId){
+    var meta = evJson("demo_talent_meta", {}), pool = evJson("demo_talent_pool", []);
+    var p = Array.isArray(pool) ? pool.find(function(x){ return x.id === ld.poolId; }) : null;
+    if(p){ var e = (p.email && p.email !== "—") ? "e:" + String(p.email).trim().toLowerCase() : "i:" + p.id; var m = meta[e] || {};
+      var ev = evAll().find(function(x){ return x.id === ld.eventId; });
+      if(!ld.ratings[by]){ m.interactions = (m.interactions || []).filter(function(i){ return !(i && i.evKey === "evr:" + ld.id + ":" + by); }); }
+      else evRatingsToMeta(m, ld, ev ? evName(ev) : "（活動）");
+      meta[e] = m; try{ localStorage.setItem("demo_talent_meta", JSON.stringify(meta)); }catch(err){} }
+  }
+  return ld;
+}
+function evLiveUrl(id){ try{ return new URL("./活動現場名單_新版.html?ev=" + encodeURIComponent(id), location.href).href; }catch(e){ return "./活動現場名單_新版.html?ev=" + encodeURIComponent(id); } }
+// 誰可以看現場名單：這場的負責 HR、到場主管、協助同仁（v453，只能看），以及 HR（Recruiter、HR 主管、系統管理員）
+function evCanLive(e, who){
+  if(!e || !who) return false;
+  if(evRoleOf(e, who)) return true;   // v453：負責 HR（多位）、到場主管、協助同仁
+  return evIsHrStaff(who);
+}
+function evRateCount(id){ var o = { more:0, ok:0, no:0 }; evLeads().filter(function(l){ return l.eventId === id; }).forEach(function(l){ var s = {}; Object.keys(l.ratings || {}).forEach(function(b){ var r = l.ratings[b].r; if(r) s[r] = 1; }); Object.keys(s).forEach(function(k){ o[k]++; }); }); return o; }
+// 這一場帶進來的人（v452，Tim：「錄用是當場錄用？」→ 不是，看最後結果）：
+//   現場填表＝這場現場表單送出的人；有應徵＝這些人在這場之後有應徵職缺（當場投遞、事後 HR 邀約都算）；
+//   最後錄用＝這些人應徵後被錄用（跟報表中心「錄取」同一個口徑：已接受 Offer，待報到＋已報到）
+function evPeopleOf(id){
+  var out = { leads:0, apply:0, hired:0 };
+  var L = evLeads().filter(function(l){ return l.eventId === id; }); out.leads = L.length;
+  var cands = evJson("demo_candidates", []); if(!Array.isArray(cands)) cands = [];
+  L.forEach(function(l){
+    var from = String(l.at || "").slice(0, 10);
+    var mine = cands.filter(function(c){ return c && evSamePerson(c, l) && String(c.appliedAt || "").slice(0, 10) >= from; });
+    if(mine.length || (l.apply || []).length) out.apply++;
+    if(mine.some(function(c){ return c.status === "active" && Number(c.stage) >= 5; })) out.hired++;
+  });
+  return out;
+}
+/* EVLIB:END */
+</script>
+</head>
+<body>
+<style>
+:root{--k:#1C1917;--k2:#57534E;--k3:#8C837C;--line:#E7E1D9;--line2:#F1ECE5;--acc:#C9662A;--accd:#A6501E;--accw:#FBF0E7;--ok:#237A4E;--okw:#EAF3ED;--bad:#B23B3B;--bg:#FAF8F5}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--k);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;-webkit-text-size-adjust:100%}
+.wrap{max-width:480px;margin:0 auto;min-height:100vh;background:#fff;box-shadow:0 0 0 1px var(--line)}
+.hd{background:var(--bg);padding:16px 18px;border-bottom:1px solid var(--line)}
+.hd .co{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--k3);margin-bottom:6px}.hd .co i{width:16px;height:16px;border-radius:4px;background:var(--acc);display:inline-block}
+.hd b{display:block;font-size:17px;line-height:1.4}.hd span{color:var(--k3);font-size:13px}
+.bd{padding:14px 18px 28px}
+.f{margin-bottom:12px}.f>label{display:block;font-size:13px;color:var(--k2);margin-bottom:4px;font-weight:600}.f>label em{color:var(--bad);font-style:normal;margin-left:2px}
+.f input[type=text],.f input[type=email],.f input[type=tel],.f select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:15px;font-family:inherit;background:#fff;color:var(--k)}
+.f .bad{border-color:var(--bad);background:#FDF6F6}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.err{color:var(--bad);font-size:12.5px;margin-top:3px}
+.hint{color:var(--k3);font-size:12px;margin-top:3px;line-height:1.55}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{flex:1;min-width:70px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 6px;font-size:14px;font-family:inherit;color:var(--k2);cursor:pointer}
+.seg button.on{border-color:var(--acc);background:var(--accw);color:var(--accd);font-weight:600}
+.gh{font-size:12px;color:var(--k3);margin:8px 0 5px;font-weight:600}
+.card{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:11px;padding:9px 12px;margin-bottom:7px;font-family:inherit;cursor:pointer;color:var(--k)}
+.card b{font-size:14.5px}.card .s{display:block;color:var(--k3);font-size:12.5px;margin-top:2px;line-height:1.5}
+.card.on{border-color:var(--acc);background:var(--accw)}.card.off{opacity:.45}
+.card.unsure{color:var(--k2)}
+.file{display:flex;align-items:center;gap:8px;border:1px dashed var(--line);border-radius:9px;padding:9px 11px;color:var(--k2);font-size:14px;cursor:pointer}
+.ok{display:flex;gap:9px;align-items:flex-start;background:#FBF8F3;border-radius:10px;padding:10px;font-size:13px;color:var(--k2);line-height:1.6}
+.ok input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--acc)}
+.ok.bad{background:#FDF6F6;outline:1px solid var(--bad)}
+details{margin-top:6px}summary{color:var(--accd);font-size:12.5px;cursor:pointer}
+.notice{white-space:pre-wrap;font-size:12px;color:var(--k2);background:#FBF8F3;border-radius:8px;padding:10px;margin-top:6px;line-height:1.7;max-height:220px;overflow:auto}
+.btn{display:block;width:100%;border:0;border-radius:11px;padding:12px;font-size:16px;font-weight:600;font-family:inherit;cursor:pointer;background:var(--acc);color:#fff;margin-top:14px}
+.btn.g{background:#fff;color:var(--k2);border:1px solid var(--line);margin-top:8px}
+.done{background:var(--okw);color:var(--ok);border-radius:11px;padding:12px;font-weight:600;margin-bottom:14px}
+.job{border:1px solid var(--line);border-radius:11px;padding:11px 12px;margin-bottom:8px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+.job.on{border-color:var(--acc);background:var(--accw)}.job input{margin-top:3px;accent-color:var(--acc);width:17px;height:17px}
+.job b{font-size:15px}.job .s{color:var(--k3);font-size:12.5px}
+.tag{font-size:11.5px;color:var(--k3);border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-left:6px;font-weight:400}
+.big{font-size:15px;color:var(--k2);line-height:1.7}
+.demo{font-size:11.5px;color:var(--k3);text-align:center;padding:10px 18px 18px}
+</style>
+<div class="wrap" id="app"></div>
+<script id="v449formjs">
+/* v449（11/24，Tim 306）：招募活動現場表單——學生掃 QR Code 打開（不用登入）
+   第一步：每個人都填（約 1 分鐘）→ 資料進人才庫（同一人只留一筆）
+   第二步：這場有主打職缺，而且他找實習或半年內畢業，才問「要不要現在就投遞」；投遞要上傳履歷
+   同一場同一人（Email 或手機一樣）再填一次＝更新那一筆 */
+(function(){
+  var Q = new URLSearchParams(location.search), EVID = Q.get("ev") || "";
+  var E = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
+  var ev = evList().find(function(x){ return x.id === EVID; });
+  var app = document.getElementById("app");
+  var S = { name:"", phone:"", email:"", school:"", dept:"", degree:"", gradY:"", gradM:"", want:"", rdss:"", roles:[], resume:"", agree:false, err:{} };
+  var cur = null, stepApply = [], again = false;
+  function head(sub){ return '<div class="hd"><div class="co"><i></i>招募活動</div><b>' + E(ev ? evName(ev) : "招募活動") + '</b><span>' + sub + '</span></div>'; }
+  function demoNote(){ return '<div class="demo">示範系統：資料存在這台電腦的瀏覽器裡；正式上線時是網址，手機掃 QR Code 就能打開。</div>'; }
+  if(!ev){ document.title = "找不到這場活動"; app.innerHTML = head("") + '<div class="bd"><p class="big">找不到這場活動，可能連結不完整或活動已經刪除。請跟現場的工作人員確認。</p></div>'; return; }
+  document.title = evName(ev);
+  var roles = evRoleInfo(ev);
+  function years(){ var y = new Date().getFullYear(), a = []; for(var i = y - 2; i <= y + 4; i++) a.push(String(i)); return a; }
+  function v(id){ var el = document.getElementById(id); return el ? el.value.trim() : ""; }
+  function keep(){ ["name","phone","email","school","dept"].forEach(function(k){ var el = document.getElementById("f_" + k); if(el) S[k] = el.value; }); ["degree","gradY","gradM","rdss"].forEach(function(k){ var el = document.getElementById("f_" + k); if(el) S[k] = el.value; }); var a = document.getElementById("f_agree"); if(a) S.agree = a.checked;
+    if(Object.keys(S.err).length){ var now = check(); Object.keys(S.err).forEach(function(k){ if(!now[k]) delete S.err[k]; }); } }
+  function errOf(k){ return S.err[k] ? '<div class="err">' + E(S.err[k]) + '</div>' : ""; }
+  function bad(k){ return S.err[k] ? " bad" : ""; }
+  function form(){
+    var R = evRankRoles(roles, S.dept), groups = [], byG = {};
+    R.forEach(function(r){ var g = r.sub || "其他"; if(!byG[g]){ byG[g] = []; groups.push(g); } byG[g].push(r); });
+    var unsure = S.roles.indexOf("__unsure") >= 0;
+    app.innerHTML = head("約 1 分鐘・留下資料，有適合的機會我們會聯絡你")
+    + '<div class="bd">'
+    + (again ? '' : '')
+    + '<div class="two"><div class="f"><label>姓名<em>*</em></label><input type="text" id="f_name" oninput="v449Live()" class="' + bad("name") + '" value="' + E(S.name) + '" autocomplete="name">' + errOf("name") + '</div>'
+    + '<div class="f"><label>手機<em>*</em></label><input type="tel" id="f_phone" oninput="v449Live()" class="' + bad("phone") + '" value="' + E(S.phone) + '" placeholder="09xx-xxx-xxx" autocomplete="tel">' + errOf("phone") + '</div></div>'
+    + '<div class="f"><label>Email<em>*</em></label><input type="email" id="f_email" oninput="v449Live()" class="' + bad("email") + '" value="' + E(S.email) + '" autocomplete="email">' + errOf("email") + '</div>'
+    + '<div class="f"><label>學校<em>*</em></label><input type="text" id="f_school" oninput="v449Live()" class="' + bad("school") + '" value="' + E(S.school) + '" placeholder="例如：國立清華大學">' + errOf("school") + '</div>'
+    + '<div class="two"><div class="f"><label>系所<em>*</em></label><input type="text" id="f_dept" oninput="v449Live()" class="' + bad("dept") + '" value="' + E(S.dept) + '" placeholder="例如：電機系" onchange="v449Dept()">' + errOf("dept") + '</div>'
+    + '<div class="f"><label>學位<em>*</em></label><select id="f_degree" onchange="v449Live()" class="' + bad("degree") + '"><option value="">請選擇</option>' + ["學士","碩士","博士","其他"].map(function(d){ return '<option' + (S.degree === d ? " selected" : "") + '>' + d + '</option>'; }).join("") + '</select>' + errOf("degree") + '</div></div>'
+    + '<div class="f"><label>預計畢業<em>*</em></label><div class="two"><select id="f_gradY" onchange="v449Live()" class="' + bad("grad") + '"><option value="">年</option>' + years().map(function(y){ return '<option' + (S.gradY === y ? " selected" : "") + '>' + y + '</option>'; }).join("") + '</select>'
+      + '<select id="f_gradM" onchange="v449Live()" class="' + bad("grad") + '"><option value="">月</option>' + [1,2,3,4,5,6,7,8,9,10,11,12].map(function(m){ var mm = String(m).padStart(2, "0"); return '<option value="' + mm + '"' + (S.gradM === mm ? " selected" : "") + '>' + m + ' 月</option>'; }).join("") + '</select></div>' + errOf("grad") + '<div class="hint">已經畢業的，選畢業的年月。</div></div>'
+    + '<div class="f"><label>想找<em>*</em></label><div class="seg">' + ["正職","實習","都可以"].map(function(w){ return '<button type="button" class="' + (S.want === w ? "on" : "") + '" onclick="v449Want(\'' + w + '\')">' + w + '</button>'; }).join("") + '</div>' + errOf("want") + '</div>'
+    + '<div class="f"><label>是不是研發替代役人選？</label><select id="f_rdss"><option value="">（不用回答也可以）</option>' + ["是","否","不適用"].map(function(d){ return '<option' + (S.rdss === d ? " selected" : "") + '>' + d + '</option>'; }).join("") + '</select></div>'
+    + '<div class="f"><label>想了解的職務（最多 2 個）<em>*</em>' + (S.dept ? '<span style="font-weight:400;color:var(--k3)">　依你的系所排序</span>' : '') + '</label>'
+      + groups.map(function(g){ return '<div class="gh">' + E(g) + '</div>' + byG[g].map(function(r){ var on = S.roles.indexOf(r.role) >= 0, off = !on && (unsure || S.roles.length >= 2);
+          return '<button type="button" class="card' + (on ? " on" : "") + (off ? " off" : "") + '" onclick="v449Role(' + E(JSON.stringify(r.role)) + ')"><b>' + E(r.role) + '</b>' + (r.sum ? '<span class="s">' + E(r.sum) + '</span>' : '') + '</button>'; }).join(""); }).join("")
+      + '<button type="button" class="card unsure' + (unsure ? " on" : "") + '" onclick="v449Role(\'__unsure\')">還不確定，想多了解</button>' + errOf("roles") + '</div>'
+    + '<div class="f"><label>履歷（選填）</label><label class="file"><input type="file" accept="application/pdf,.pdf" style="display:none" onchange="v449File(this)">📎 <span>' + (S.resume ? E(S.resume) : "上傳 PDF") + '</span></label><div class="hint">示範系統只記檔名。</div></div>'
+    + '<div class="ok' + (S.err.agree ? " bad" : "") + '"><input type="checkbox" id="f_agree" onchange="v449Live()"' + (S.agree ? " checked" : "") + '><div><label for="f_agree">我已閱讀下面的個人資料告知，同意公司為招募目的蒐集、處理及利用我的資料。<em style="color:var(--bad);font-style:normal">*</em></label>'
+      + '<details><summary>' + E(EV_NOTICE.title) + '</summary><div class="notice">' + E(EV_NOTICE.body) + '</div></details></div></div>' + errOf("agree")
+    + '<button class="btn" onclick="v449Submit()">送出</button>'
+    + '</div>' + demoNote();
+  }
+  window.v449Dept = function(){ keep(); form(); };
+  // 填了就把那一格的紅字拿掉（不重畫，游標不會跑掉）
+  var MAP = { name:["f_name"], phone:["f_phone"], email:["f_email"], school:["f_school"], dept:["f_dept"], degree:["f_degree"], grad:["f_gradY","f_gradM"], agree:[] };
+  window.v449Live = function(){ if(!Object.keys(S.err).length) return; var before = Object.assign({}, S.err); keep();
+    Object.keys(before).forEach(function(k){ if(S.err[k] || !MAP[k]) return;
+      MAP[k].forEach(function(id){ var el = document.getElementById(id); if(el){ el.classList.remove("bad"); } });
+      var box = MAP[k][0] ? document.getElementById(MAP[k][0]) : null, host = box ? box.closest(".f") : null;
+      if(k === "agree"){ var ok = document.querySelector(".ok"); if(ok){ ok.classList.remove("bad"); var n = ok.nextElementSibling; if(n && n.classList.contains("err")) n.remove(); } }
+      else if(host){ var er = k === "grad" ? host.querySelector(".err") : (box.parentNode.querySelector(".err")); if(er) er.remove(); } }); };
+  window.v449Want = function(w){ keep(); S.want = w; delete S.err.want; form(); };
+  window.v449Role = function(r){ keep();
+    if(r === "__unsure"){ S.roles = S.roles.indexOf("__unsure") >= 0 ? [] : ["__unsure"]; }
+    else { var i = S.roles.indexOf(r); if(i >= 0) S.roles.splice(i, 1); else if(S.roles.indexOf("__unsure") < 0 && S.roles.length < 2) S.roles.push(r); }
+    delete S.err.roles; form(); };
+  window.v449File = function(el){ keep(); var f = el.files && el.files[0]; if(f) S.resume = f.name; form(); };
+  function check(){ var e = {};
+    if(!S.name.trim()) e.name = "請填姓名";
+    if(evDigits(S.phone).length < 8) e.phone = "請填手機";
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.email.trim())) e.email = "請填正確的 Email";
+    if(!S.school.trim()) e.school = "請填學校";
+    if(!S.dept.trim()) e.dept = "請填系所";
+    if(!S.degree) e.degree = "請選學位";
+    if(!S.gradY || !S.gradM) e.grad = "請選預計畢業的年和月";
+    if(!S.want) e.want = "請選想找正職還是實習";
+    if(!S.roles.length) e.roles = "請選 1～2 個想了解的職務，或選「還不確定」";
+    if(!S.agree) e.agree = "要勾選同意，我們才能記下你的資料";
+    return e;
+  }
+  window.v449Submit = function(){
+    keep(); var e = check();
+    S.err = e;
+    if(Object.keys(e).length){ form(); var first = document.querySelector(".bad, .err"); if(first) first.scrollIntoView({ block:"center" }); return; }
+    var r = evSubmitLead({ eventId:ev.id, name:S.name.trim(), phone:S.phone.trim(), email:S.email.trim(), school:S.school.trim(), dept:S.dept.trim(), degree:S.degree, gradYM:S.gradY + "-" + S.gradM,
+      want:S.want, rdss:S.rdss, roles:S.roles.filter(function(x){ return x !== "__unsure"; }), resume:S.resume, consent:{ at:new Date().toISOString(), notice:EV_NOTICE.id, version:EV_NOTICE.version } });
+    cur = r.lead; again = r.again;
+    try{ evImportLeads(); }catch(err){}
+    if(evApplyEligible(ev, cur)) stepTwo(); else thanks();
+  };
+  function stepTwo(){
+    var J = evReqInfo(ev).filter(function(j){ return !(cur.apply || []).some(function(a){ return a.no === j.no; }); });
+    if(!J.length){ thanks(); return; }
+    app.innerHTML = head("&nbsp;") + '<div class="bd">'
+      + '<div class="done">✓ 已收到，謝謝你！' + (again ? '你之前在這場留過資料，已幫你更新。' : '你的資料已留下。') + '</div>'
+      + '<div style="font-weight:700;font-size:16px;margin-bottom:4px">要不要現在就投遞？</div>'
+      + '<p class="big" style="margin:0 0 10px;font-size:13.5px">這場有正在招募的職缺。投遞後會進入正式甄選，HR 會跟你聯絡面談。不投也沒關係，之後有機會一樣會找你。</p>'
+      + J.map(function(j){ var on = stepApply.indexOf(j.no) >= 0; return '<label class="job' + (on ? " on" : "") + '"><input type="checkbox"' + (on ? " checked" : "") + ' onchange="v449Pick(\'' + E(j.no) + '\')"><div><b>' + E(j.title) + '</b><span class="tag">職缺</span><div class="s">' + E([j.sub, j.loc].filter(Boolean).join("・")) + '</div></div></label>'; }).join("")
+      + (cur.resume ? '<div class="hint">會用你剛才上傳的履歷：' + E(cur.resume) + '</div>'
+        : '<div class="f" style="margin-top:10px"><label>投遞需要履歷<em>*</em></label><label class="file"><input type="file" accept="application/pdf,.pdf" style="display:none" onchange="v449File2(this)">📎 <span>' + (S.resume2 ? E(S.resume2) : "上傳 PDF") + '</span></label>' + (S.err.resume2 ? '<div class="err">' + E(S.err.resume2) + '</div>' : '') + '</div>')
+      + (S.err.pick ? '<div class="err">' + E(S.err.pick) + '</div>' : '')
+      + '<button class="btn" onclick="v449Apply()">投遞' + (stepApply.length > 1 ? "這 " + stepApply.length + " 個職缺" : "這個職缺") + '</button><button class="btn g" onclick="v449Skip()">先不用，謝謝</button>'
+      + '</div>' + demoNote();
+  }
+  window.v449Pick = function(no){ var i = stepApply.indexOf(no); if(i >= 0) stepApply.splice(i, 1); else stepApply.push(no); delete S.err.pick; stepTwo(); };
+  window.v449File2 = function(el){ var f = el.files && el.files[0]; if(f){ S.resume2 = f.name; delete S.err.resume2; } stepTwo(); };
+  window.v449Apply = function(){
+    S.err = {};
+    if(!stepApply.length) S.err.pick = "請勾選要投遞的職缺";
+    if(!cur.resume && !S.resume2) S.err.resume2 = "投遞需要履歷，請上傳";
+    if(Object.keys(S.err).length){ stepTwo(); return; }
+    var J = evReqInfo(ev), at = new Date().toISOString();
+    var add = stepApply.map(function(no){ var j = J.find(function(x){ return x.no === no; }) || { no:no, title:no }; return { no:no, title:j.title, dept:j.dept || "", at:at }; });
+    cur = evUpdateLead(cur.id, { apply:(cur.apply || []).concat(add), resume:cur.resume || S.resume2 });
+    try{ evImportLeads(); }catch(err){}
+    thanks(add);
+  };
+  window.v449Skip = function(){ thanks(); };
+  function thanks(applied){
+    var A = applied || [];
+    app.innerHTML = head("&nbsp;") + '<div class="bd">'
+      + '<div class="done">✓ 已收到，謝謝你！' + (A.length ? '' : (again ? '你之前在這場留過資料，已幫你更新。' : '你的資料已留下。')) + '</div>'
+      + (A.length ? '<p class="big">已投遞：<b>' + A.map(function(a){ return E(a.title); }).join("、") + '</b>。HR 會用 Email 或手機跟你聯絡面談。</p>' : '<p class="big">有適合你的職缺或活動時，我們會用 Email 或手機跟你聯絡。</p>')
+      + '<button class="btn g" onclick="v449Next()">換下一位填寫</button>'
+      + '</div>' + demoNote();
+  }
+  window.v449Next = function(){ S = { name:"", phone:"", email:"", school:"", dept:"", degree:"", gradY:"", gradM:"", want:"", rdss:"", roles:[], resume:"", agree:false, err:{} }; cur = null; stepApply = []; again = false; form(); window.scrollTo(0, 0); };
+  form();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script id="c136js">
+/* ===== CH-136（11/18，Tim：應徵者上傳的作答檔主管打不開）=====
+   原因：示範系統把檔案內容（題目檔、作答檔、掃描檔、成績單…）整個存在瀏覽器的小倉庫（約 5 MB，所有頁面共用），幾個檔案就滿了
+   修法：檔案內容改存瀏覽器的大倉庫（IndexedDB，空間大很多）；小倉庫裡只留一個編號「idb:f…」
+   ・存：任何頁面存資料時，超過 4 KB 的檔案內容自動搬到大倉庫、換成編號（各頁原本的程式不用改）
+   ・讀：大倉庫載好後，讀資料時編號自動換回檔案內容；還沒載好時，點連結／圖片會自己去大倉庫拿
+   ・舊資料：打開任何一頁時，小倉庫裡原本的檔案內容自動搬過去，空出空間（搬完才換成編號，不會掉資料）
+   放在每一頁最前面，要比其他程式早。各頁同一份 */
+(function(){
+  if(window.__c136) return; window.__c136 = true;
+  const SP = Storage.prototype, rawSet = SP.setItem, rawGet = SP.getItem;
+  const TK = /idb:f[0-9a-z]{6,}/g;
+  // 找出字串裡超過 4 KB 的 base64 檔案內容（不用正規式，檔案很大時正規式會當掉）
+  function swap(str, fn){
+    let out = "", pos = 0;
+    for(;;){
+      const i = str.indexOf("data:", pos); if(i < 0) break;
+      const c = str.indexOf(",", i), head = c > 0 ? str.slice(i, c) : "";
+      if(c < 0 || c - i > 120 || head.indexOf('"') >= 0 || head.indexOf(";base64") < 0){ out += str.slice(pos, i + 5); pos = i + 5; continue; }
+      let e = str.indexOf('"', c); if(e < 0) e = str.length;
+      if(e - c < 4000){ out += str.slice(pos, e); pos = e; continue; }
+      out += str.slice(pos, i) + fn(str.slice(i, e)); pos = e;
+    }
+    return pos ? out + str.slice(pos) : str;
+  }
+  const cache = new Map(), byStr = new Map(), saved = new Set();
+  let db = null, ready = false; const waiters = [];
+  function h(s){ let a = 0x811c9dc5, b = 0x01000193 ^ s.length; for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) + (i & 255); } return "f" + (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function put(id, s){ if(saved.has(id) || !db) return null; try{ const tx = db.transaction("f", "readwrite"); tx.objectStore("f").put(s, id); saved.add(id); return tx; }catch(e){ return null; } }
+  function pending(){ return [...cache.keys()].filter(id => !saved.has(id)); }
+  function extract(str){
+    if(typeof str !== "string" || str.length < 4000 || str.indexOf("data:") < 0) return str;
+    return swap(str, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } if(!cache.has(id)) cache.set(id, m); put(id, m); return id; });
+  }
+  function hydrate(str){ if(typeof str !== "string" || str.indexOf("idb:f") < 0) return str; return str.replace(TK, t => cache.get(t) || t); }
+  SP.setItem = function(k, v){ if(this === window.localStorage){ try{ v = extract(String(v)); }catch(e){} } return rawSet.call(this, k, v); };
+  SP.getItem = function(k){ const v = rawGet.call(this, k); if(this === window.localStorage && v){ try{ return hydrate(v); }catch(e){} } return v; };
+  // 拿檔案內容（還沒載好就直接去大倉庫拿）
+  function get(t){ return new Promise(res => { if(!t || String(t).indexOf("idb:f") !== 0) return res(t); if(cache.has(t)) return res(cache.get(t)); if(!db) return waiters.push(() => res(cache.get(t) || t));
+    try{ const rq = db.transaction("f").objectStore("f").get(t); rq.onsuccess = () => { if(rq.result){ cache.set(t, rq.result); byStr.set(rq.result, t); saved.add(t); } res(rq.result || t); }; rq.onerror = () => res(t); }catch(e){ res(t); } }); }
+  window.c136Get = get; window.c136Ready = () => ready;
+  // 畫面上還是編號的連結、圖片：換成真的內容
+  function fixEl(el){ ["src","href"].forEach(a => { const v = el.getAttribute && el.getAttribute(a); if(v && v.indexOf("idb:f") === 0 && cache.has(v)) el.setAttribute(a, cache.get(v)); }); }
+  function fixAll(root){ try{ (root || document).querySelectorAll('[src^="idb:f"],[href^="idb:f"]').forEach(fixEl); }catch(e){} }
+  document.addEventListener("click", e => { const a = e.target && e.target.closest && e.target.closest('a[href^="idb:f"]'); if(!a) return; e.preventDefault(); e.stopPropagation();
+    get(a.getAttribute("href")).then(v => { if(v && v.indexOf("data:") === 0){ a.setAttribute("href", v); a.click(); } }); }, true);
+  try{ new MutationObserver(ms => { if(!ready) return; ms.forEach(m => { if(m.type === "attributes") fixEl(m.target); else m.addedNodes.forEach(n => { if(n.nodeType === 1){ fixEl(n); fixAll(n); } }); }); })
+    .observe(document.documentElement, { childList:true, subtree:true, attributes:true, attributeFilter:["src","href"] }); }catch(e){}
+  // 大倉庫：打開、載入、把小倉庫裡的舊檔案內容搬過去
+  try{
+    const rq = indexedDB.open("hrdemo_files", 1);
+    rq.onupgradeneeded = () => { try{ rq.result.createObjectStore("f"); }catch(e){} };
+    rq.onsuccess = () => {
+      db = rq.result;
+      const all = db.transaction("f").objectStore("f"), kr = all.getAllKeys(), vr = all.getAll();
+      vr.onsuccess = () => {
+        (kr.result || []).forEach((k, i) => { const s = vr.result[i]; if(typeof s === "string"){ cache.set(k, s); byStr.set(s, k); saved.add(k); } });
+        // 載好之前存進來、還沒寫進大倉庫的
+        const tx0 = pending().length ? db.transaction("f", "readwrite") : null; if(tx0) pending().forEach(id => { tx0.objectStore("f").put(cache.get(id), id); saved.add(id); });
+        // 搬舊資料：先寫進大倉庫，確定寫好了才把小倉庫換成編號
+        const ls = window.localStorage, keys = []; for(let i = 0; i < ls.length; i++) keys.push(ls.key(i));
+        const todo = keys.map(k => [k, rawGet.call(ls, k)]).filter(([k, v]) => v && v.length >= 4000 && v.indexOf("data:") >= 0);
+        const finish = () => { ready = true; waiters.splice(0).forEach(f => f()); fixAll(); try{ window.dispatchEvent(new Event("c136ready")); }catch(e){} };
+        if(!todo.length) return finish();
+        const tx = db.transaction("f", "readwrite"), out = [];
+        todo.forEach(([k, v]) => { const nv = swap(v, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } cache.set(id, m); if(!saved.has(id)){ tx.objectStore("f").put(m, id); saved.add(id); } return id; }); out.push([k, v, nv]); });
+        tx.oncomplete = () => { out.forEach(([k, v, nv]) => { try{ if(rawGet.call(ls, k) === v) rawSet.call(ls, k, nv); }catch(e){} }); finish(); };
+        tx.onerror = tx.onabort = () => finish();
+      };
+      vr.onerror = () => { ready = true; };
+    };
+  }catch(e){}
+})();
+</script>
+
+<meta charset="UTF-8">
+<title>填寫履歷（原型 v1）— 應徵者端（新版設計）</title>
+<style>
+  :root{
+    --navy:#2A2016; --navy2:#1E1610; --teal:#C9662A; --teal-dark:#A6501E;
+    --bg-page:#FDFBF7; --bg:#F3EADC; --card:#FFFFFF; --border:rgba(42,32,22,.12); --text:#2B2420; --text-muted:#77685C;
+    --link:#C9662A; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
+    --orange:#B4690E; --purple:#6754A6; --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
+    --ai-bg:#FCEEE0; --ai-b:rgba(201,102,42,.22); --ai:#B85A24;
+    --teams-blue:#464EB8;
+  }
+  *{box-sizing:border-box;}
+  /* 你反應公司主管年紀偏長，整個系統字體要再大一些——不逐一改每個元素的px字級（數量太多），
+     改用html{zoom}整頁等比放大15%，字體、間距、圖示一起等比變大，版面比例不會跑掉，
+     跟總覽_新版.html等其他頁面用同一個放大倍率，看起來才會一致 */
+  html{zoom:1.15;}
+  body{margin:0; background:var(--bg-page); color:var(--text); font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif; font-size:14px;}
+
+  /* 應徵者端不是登入內部系統，所以不用招募系統的頂部導覽列（頁籤／收件匣徽章那些），
+     改成單純的公司品牌條，畫面也窄一點，符合外部信件連結點進來的體驗 */
+  .extranav{background:var(--navy); color:#fff; padding:14px 20px; font-weight:700; font-size:15px; display:flex; align-items:center; gap:8px;}
+  .extranav .sq{width:20px;height:20px;background:var(--teal);border-radius:5px;display:inline-block;}
+
+  .page{max-width:600px; margin:0 auto; padding:26px 18px 60px;}
+
+  .democtrl{background:var(--ai-bg); border:1px solid var(--ai-b); border-radius:8px; padding:10px 14px; margin-bottom:18px; font-size:12px; color:var(--ai); line-height:1.6;}
+  .democtrl .linklike2{color:var(--ai); text-decoration:underline; cursor:pointer; font-weight:700;}
+
+  .card{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px 22px; margin-bottom:16px; box-shadow:0 1px 3px rgba(18,54,70,.06);}
+  .greet{font-size:15px; color:var(--navy); margin:0 0 6px; font-weight:700;}
+  .lead{font-size:13px; color:var(--text-muted); line-height:1.7; margin-bottom:4px;}
+  .jobline{font-size:12.5px; color:var(--text-muted); margin-bottom:16px;}
+  .jobline b{color:var(--text);}
+
+  .slotcard2{border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:14px; transition:.12s;}
+  .slotcard2:hover{border-color:var(--teal); background:#F7FCFB;}
+  .slotcard2 .sd{font-size:15px; font-weight:700; color:var(--navy);}
+  .slotcard2 .sm{font-size:12px; color:var(--text-muted); margin-top:3px;}
+  .slotcard2 button{white-space:nowrap; flex-shrink:0;}
+
+  .btn{border:none; border-radius:6px; padding:9px 16px; font-size:13px; cursor:pointer; font-weight:700; font-family:inherit;}
+  .btn-teal{background:var(--teal); color:#fff;}
+  .btn-teal:hover{background:var(--teal-dark);}
+  .btn-ghost{background:#fff; border:1px solid var(--border); color:var(--text);}
+  .btn-block{width:100%; padding:11px 16px; font-size:14px;}
+
+  /* AH313：需要人動手的一律做成按鈕，這一頁沒有在用 .linklike，孤兒樣式收掉 */
+
+  .fallbackbox{background:#F8FAFA; border:1px dashed var(--border); border-radius:8px; padding:14px; margin-top:10px;}
+  .fallbackbox .hint{font-size:12px; color:var(--text-muted); margin-bottom:10px;}
+  .fallbackbox .row3{display:flex; gap:8px; margin-bottom:8px;}
+  .fallbackbox input{border:1px solid var(--border); border-radius:6px; padding:8px 9px; font-size:13px; font-family:inherit;}
+
+  .pendingstate{text-align:center; padding:20px 10px;}
+  .pendingstate .ic{font-size:32px; margin-bottom:8px;}
+  .pendingstate h3{font-size:15px; color:var(--navy); margin:0 0 6px;}
+  .pendingstate p{font-size:12.5px; color:var(--text-muted); margin:0;}
+
+  .confirmbanner{background:#F0FAF8; border:1px solid var(--teal); border-radius:10px; padding:16px 18px; text-align:center; margin-bottom:16px;}
+  .confirmbanner .ic{font-size:30px;}
+  .confirmbanner h2{font-size:17px; color:var(--navy); margin:8px 0 4px;}
+  .confirmbanner .time{font-size:16px; font-weight:700; color:var(--teal-dark);}
+
+  .detailrow{display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:13px; gap:14px;}
+  .detailrow:last-child{border-bottom:none;}
+  .detailrow .k{color:var(--text-muted); flex-shrink:0; width:88px;}
+  .detailrow .v{text-align:right; flex:1;}
+
+  .teamsbox{background:#F4F5FC; border:1px solid #C7CBF0; border-radius:10px; padding:16px; margin-top:14px;}
+  .teamsbox .th{display:flex; align-items:center; gap:8px; font-weight:700; color:var(--teams-blue); margin-bottom:10px; font-size:13.5px;}
+  .teamsbox .link{font-size:12px; color:var(--link); word-break:break-all; background:#fff; border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin-bottom:10px;}
+  .teamsbox .meta{font-size:12px; color:var(--text-muted); display:flex; gap:16px; margin-bottom:10px; flex-wrap:wrap;}
+
+  .noteline{font-size:11.5px; color:var(--text-muted); background:#F6F9F8; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-top:14px; line-height:1.7;}
+  .designnote{font-size:11px; color:var(--ai); background:var(--ai-bg); border:1px dashed var(--ai-b); border-radius:8px; padding:9px 11px; margin-top:10px; line-height:1.6;}
+  .emptystate{text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;}
+
+  .foot{text-align:center; font-size:11px; color:var(--gray); margin-top:16px;}
+
+  /* 2026-08-20新增過「應徵旅程進度條」，2026-08-24 Tim回饋：「應徵者的畫面不用出現上方的
+     流程，錄用通知書也是」——4個應徵者外部頁面(此檔案+錄用通知書/Offer回覆頁/推薦查核頁)
+     的橫向進度條(.journeystrip／journeyStripHtml())已整段移除，CSS/JS都拿掉，不留死代碼 */
+
+  /* ============ 2026-09-11新增(AH268)：系統樣式的提示／確認視窗 ============
+     Tim 2026-09-10 實機：「**這邊的提示訊息 請改成系統pop up的樣式，不要用網頁的**」，AH263 先在
+     新人申請單_新版.html 做了一份；2026-09-11 他確認「全站 143 個都換」，這一輪推到全站。
+     瀏覽器原生的 alert()／confirm() 會在最上面掛一條「This page says」、按鈕是瀏覽器自己的灰色
+     OK，看起來像網頁出錯而不是系統在跟你講話；訊息愈長愈難讀（沒有標題、沒有段落層次）。
+     **刻意用自己的 class 名稱（sysdlg-*），不沿用各頁既有的 .modaloverlay/.modalbox**——人才庫_新版.html
+     跟後臺管理_新版.html 已經有自己的同名樣式，共用會互相污染。外觀刻意跟新人申請單_新版.html 那一份做得
+     一模一樣（同樣的圓角、陰影、標題列、按鈕位置），使用者在頁面之間切換看到的是同一個視窗。 */
+  .sysdlg-overlay{position:fixed; inset:0; background:rgba(20,26,20,.5); display:none; align-items:center; justify-content:center;}
+  .sysdlg-box{background:#fff; border-radius:14px; max-width:92vw; max-height:80vh; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,.28);}
+  .sysdlg-head{padding:16px 20px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:14px;}
+  .sysdlg-title{font-weight:700; font-size:15.5px; color:var(--navy);}
+  .sysdlg-head a{color:var(--text-muted); cursor:pointer; font-weight:400; font-size:17px; text-decoration:none; line-height:1;}
+  .sysdlg-head a:hover{color:var(--text);}
+  .sysdlg-body{padding:16px 20px 18px; overflow-y:auto; background:#fff; white-space:pre-line; font-size:13.5px; color:var(--text); line-height:1.75;}
+  .sysdlg-foot{padding:12px 20px 18px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border); background:#fff;}
+  .sysdlg-btn{font-size:13px; font-weight:700; padding:8px 16px; border-radius:8px; cursor:pointer; border:1px solid var(--border); background:#fff; color:var(--text);}
+  .sysdlg-btn:hover{border-color:var(--teal);}
+  .sysdlg-btn.primary{background:var(--teal); border-color:var(--teal); color:#fff;}
+  .sysdlg-btn.danger{color:#B23B3B; border-color:#E0BDBD;}
+</style>
+<style>
+/* ==========================================================================
+   全站共用設計語彙（2026-09-13）
+   這一整段每一頁都一模一樣，是「同一套系統」的來源。
+   它是覆蓋層：上面原本的樣式一行都沒刪，所有計算、資料、元素代號全部沒動，
+   這裡只重新定義「長什麼樣子」。要退回舊版，把這一段刪掉即可。
+
+   四條規則：
+   ① 顏色只在有意義的時候出現：可互動＝赤陶橘；需要留意＝琥珀；
+      逾期／阻塞＝紅；完成／達標＝綠。流程階段本身不給顏色（階段沒有好壞）。
+   ② 一個畫面只有一個主角，其他依序退到背景。
+   ③ 字級收斂成七級（10.5／11.5／12.5／13.5／15／19／30），圓角兩種，陰影一種。
+   ④ 專業使用者用掃的：密度要夠，數字一律等寬對齊。
+   ========================================================================== */
+:root{
+  --nk:#1C1917; --nk2:#57534E; --nk3:#8C837C;
+  --nline:#E7E1D9; --nline2:#F1ECE5;
+  --nsurf:#FFFFFF; --ncanvas:#FAF8F5; --nraise:#F7F3ED;
+  --nacc:#C9662A; --nacc-d:#A6501E; --nacc-w:#FBF0E7;
+  --nwarn:#B4690E; --nwarn-w:#FBF3E7;
+  --ndang:#B23B3B; --ndang-w:#F9EDED;
+  --nok:#237A4E;  --nok-w:#EAF3ED;
+  --nshadow:0 1px 2px rgba(28,25,23,.05), 0 4px 14px rgba(28,25,23,.045);
+
+  /* 把舊有的色票全部接到新的語彙上——這一步是關鍵：
+     十四個頁面裡到處寫死的 var(--teal)／var(--bg-page)… 不用逐一改，
+     直接在這裡改指向，整站顏色就一起收斂了。
+     （職缺列表那一頁的 --teal 原本是綠色，跟其他十三頁不同套，也一併收進來） */
+  --teal:#C9662A; --teal-dark:#A6501E;
+  --bg-page:#FAF8F5; --bg:#F7F3ED; --card:#FFFFFF;
+  --border:#E7E1D9; --hairline:#F1ECE5;
+  --text:#1C1917; --text-muted:#57534E; --link:#A6501E;
+  --green:#237A4E; --red:#B23B3B; --orange:#B4690E;
+  --gray:#8C837C; --navy:#1C1917; --navy2:#1C1917;
+  --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
+  --ai-bg:#FBF0E7; --ai-b:rgba(201,102,42,.22); --ai:#A6501E;
+}
+body{background:var(--ncanvas); color:var(--nk);
+  font-feature-settings:"tnum" 1, "ss01" 1;}
+
+/* ---------- 頂列 ---------- */
+.topnav{background:rgba(255,255,255,.88); border-bottom:1px solid var(--nline);
+  height:54px; box-shadow:none;}
+.topnav .logo{color:var(--nk);}
+.topnav .logo .sq{background:var(--nacc); border-radius:6px;}
+.topnav .tabs a{color:var(--nk2); font-size:13px; letter-spacing:.01em; font-weight:500;}
+.topnav .tabs a:hover{color:var(--nk);}
+.topnav .tabs a.active{color:var(--nk); font-weight:600;
+  border-bottom:2px solid var(--nacc);}
+.topnav .tabs a.soon{opacity:.45;}
+.topnav .tabs a.soon .soonbadge{background:var(--nline2); color:var(--nk3);}
+.topnav .right{color:var(--nk2); font-size:12.5px;}
+/* 收件匣圖示＋未讀數字：整組尺寸都寫在這裡，不能只寫顏色——
+   職缺列表那一頁原本沒有這個元件（只有一個 📬 表情符號），
+   少了定位規則的話，未讀數字那顆紅點會被切掉一半。 */
+.inboxlink{position:relative; display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; border-radius:50%; color:var(--nk2); text-decoration:none;
+  vertical-align:middle; transition:background .15s, color .15s;}
+.inboxlink:hover{background:var(--nacc-w); color:var(--nacc-d);}
+.inboxbadge{display:none; position:absolute; top:-1px; right:-3px;
+  background:var(--ndang); color:#fff; font-size:10px; font-weight:700;
+  border-radius:9px; padding:1px 5px; line-height:1.3; min-width:15px;
+  text-align:center; box-shadow:0 0 0 2px var(--nsurf);}
+.topnav .right{overflow:visible;}
+
+/* ---------- 標題與麵包屑 ---------- */
+.pagehead{margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--nline);}
+.pagehead h1{font-size:19px; font-weight:700; letter-spacing:-.01em; color:var(--nk);}
+.crumb, .crumb a{font-size:12px; color:var(--nk3);}
+.crumb a{color:var(--nacc-d);}
+h1{letter-spacing:-.01em;}
+
+/* ---------- 按鈕 ---------- */
+.btn{border-radius:8px; font-weight:600; font-size:13px; padding:8px 16px;
+  box-shadow:none; transition:.15s;}
+.btn-teal, .btn-primary{background:var(--nacc); color:#fff; border:none;}
+.btn-teal:hover, .btn-primary:hover{background:var(--nacc-d);}
+.btn-ghost{background:var(--nsurf); border:1px solid var(--nline); color:var(--nk2);}
+.btn-ghost:hover{border-color:var(--nacc); color:var(--nacc-d);}
+.btn-danger, .btn.danger{background:var(--ndang); color:#fff;}
+
+/* ---------- 輸入元件 ---------- */
+input[type=text], input[type=search], input[type=date], input[type=number],
+input[type=email], input[type=tel], select, textarea{
+  border:1px solid var(--nline); border-radius:8px; color:var(--nk);
+  background:var(--nsurf); font-family:inherit;}
+input:focus, select:focus, textarea:focus{outline:none; border-color:var(--nacc);
+  box-shadow:0 0 0 3px var(--nacc-w);}
+::placeholder{color:var(--nk3);}
+
+/* ---------- 表格：密度夠、數字等寬右對齊 ---------- */
+table th{font-size:11px; font-weight:600; color:var(--nk3); letter-spacing:.02em;
+  border-bottom:1px solid var(--nline);}
+table td{font-size:12.5px; color:var(--nk); border-bottom:1px solid var(--nline2);}
+table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
+
+/* ---------- 卡片 ---------- */
+.card, .panel, .tablecard, .box{border-radius:12px; border-color:var(--nline);
+  box-shadow:none;}
+
+/* ---------- 提示／確認視窗 ---------- */
+.sysdlg-box{border-radius:12px; box-shadow:var(--nshadow); border:1px solid var(--nline);}
+.sysdlg-title{font-size:14px; font-weight:700; color:var(--nk);}
+.sysdlg-body{font-size:13px; color:var(--nk2); line-height:1.8;}
+.sysdlg-btn{border-radius:8px; font-size:12.5px; border:1px solid var(--nline);
+  background:var(--nsurf); color:var(--nk2);}
+.sysdlg-btn.primary{background:var(--nacc); color:#fff; border-color:var(--nacc);}
+.sysdlg-btn.danger{background:var(--ndang); color:#fff; border-color:var(--ndang);}
+
+/* ---------- 示範／測試用的東西，收成不搶戲的樣子 ---------- */
+.demo-tool, .demoreset{font-size:10.5px !important; color:var(--nk3) !important;}
+
+/* ---------- 手機（420 寬也要能用）---------- */
+@media (max-width:900px){
+  html{zoom:1;}
+  .page{padding-left:16px !important; padding-right:16px !important;}
+  .topnav{height:auto; flex-wrap:wrap; padding:8px 16px; gap:10px;}
+  .topnav .tabs{order:3; width:100%; overflow-x:auto; gap:16px; padding-bottom:2px;
+    flex-wrap:nowrap;}
+  .topnav .tabs a{padding:8px 0; white-space:nowrap; font-size:13px;}
+  .topnav .right{margin-left:auto;}
+  .pagehead{flex-direction:column; align-items:stretch;}
+  table{font-size:12px;}
+}
+
+/* ==========================================================================
+   狀態標籤：顏色只留給「有事」的狀態（2026-09-13）
+   舊版六個狀態各一個實心色塊（藍／橘／紫／灰藍／綠／灰），
+   而且最常見的「開放中」是最搶眼的藍色——整張表看下來滿滿都是藍點，
+   等於顏色沒有在告訴你任何事。
+   新規矩：
+     開放中   ＝ 正常在跑，不上色（中性外框）
+     簽核中   ＝ 等人簽，用系統的赤陶橘（＝有人要動作）
+     即將到期 ＝ 琥珀（時間快到了）
+     已過期   ＝ 琥珀（時間已經過了，該看一眼）
+     已補齊   ＝ 綠（完成）
+     已關閉／已凍結 ＝ 灰（不在跑了，退到背景）
+   六個狀態一個都沒有拿掉，只是把「沒事」的那些收成中性。
+   ========================================================================== */
+.status-pill{padding:2px 9px !important; border-radius:999px !important;
+  font-size:11px !important; font-weight:600 !important; display:inline-block;
+  white-space:nowrap; border:1px solid transparent;}
+.st-open{background:var(--nsurf) !important; border-color:var(--nline) !important;
+  color:var(--nk2) !important;}
+.st-pending{background:var(--nacc-w) !important; border-color:rgba(201,102,42,.32) !important;
+  color:var(--nacc-d) !important;}
+.st-due{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
+  color:var(--nwarn) !important;}
+.st-expired{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
+  color:var(--nwarn) !important;}
+.st-filled{background:var(--nok-w) !important; border-color:rgba(35,122,78,.30) !important;
+  color:var(--nok) !important;}
+.st-closed{background:var(--nraise) !important; border-color:var(--nline) !important;
+  color:var(--nk3) !important;}
+.st-frozen{background:var(--nraise) !important; border-color:var(--nline) !important;
+  color:var(--nk3) !important;}
+
+/* 底下那排圖例，顏色要跟上面的標籤對得起來 */
+.legend .stdot{width:8px; height:8px; border-radius:50%; display:inline-block;
+  margin-right:5px; vertical-align:middle;}
+.legend .stdot-open{background:var(--nk3);}
+.legend .stdot-pending{background:var(--nacc);}
+.legend .stdot-due{background:var(--nwarn);}
+.legend .stdot-expired{background:var(--nwarn);}
+.legend .stdot-filled{background:var(--nok);}
+.legend .stdot-frozen{background:var(--nline); border:1px solid var(--nk3);}
+
+/* 原因標籤：原因是分類，不是狀態，一律中性 */
+.reasonpill{background:var(--nraise) !important; border:1px solid var(--nline) !important;
+  color:var(--nk2) !important; border-radius:999px !important; font-weight:500 !important;}
+
+</style>
+<style>
+/* ---- 2026-09-16(AH298)：履歷填寫頁自己的欄位樣式 ---- */
+.rfield{margin-bottom:14px;}
+.rfield label{display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px; font-weight:600;}
+.rfield input, .rfield select, .rfield textarea{width:100%; box-sizing:border-box; border:1px solid var(--border);
+  border-radius:9px; padding:9px 11px; font-size:13.5px; font-family:inherit; background:var(--card); color:var(--text);}
+.rfield textarea{min-height:92px; resize:vertical; line-height:1.7;}
+.rfield .rhint{font-size:11.5px; color:var(--text-muted); margin-top:5px; line-height:1.6;}
+.rrow2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+@media (max-width:520px){ .rrow2{grid-template-columns:1fr;} }
+.rsect{font-size:12px; font-weight:700; color:var(--navy); margin:22px 0 10px; padding-bottom:6px;
+  border-bottom:1px solid var(--border);}
+.rsect:first-of-type{margin-top:4px;}
+.rfilebox{border:1px dashed var(--border); border-radius:10px; padding:12px; background:var(--bg-page);}
+.rfilename{font-size:12.5px; color:var(--text); margin-top:8px;}
+.rreq{color:var(--red); font-weight:700; margin-left:2px;}
+.rlocked{background:var(--bg-page); color:var(--text-muted);}
+.rdone{background:var(--nok-w,#EAF3ED); border:1px solid rgba(35,122,78,.30); border-radius:12px;
+  padding:16px 18px; font-size:13.5px; color:var(--text); line-height:1.8;}
+</style>
+<style>
+/* 2026-10-12（Tim：「整體應徵者畫面字體可以大一點」）：應徵者端（應徵者首頁、面談選時段、履歷填寫、Offer 回覆、
+   錄用通知書、推薦查核）整頁放大到 1.3 倍，內部招募系統維持 1.15；手機版不放大 */
+@media (min-width:901px){ html{zoom:1.3;} :root{--pz:1.3;} }
+</style>
+</head>
+<body>
+
+<div class="extranav"><span class="sq"></span>Wistron 人才招募</div>
+
+<div class="page">
+
+  <div class="democtrl" id="democtrl"></div>
+
+  <div id="mainArea"></div>
+
+  <div class="foot">此頁面模擬應徵者收到「請補填履歷」的信、點進連結後看到的畫面</div>
+</div>
+
+<div class="sysdlg-overlay" id="confirmModalOverlay" style="display:none; z-index:300;">
+  <div class="sysdlg-box" style="width:430px;">
+    <div class="sysdlg-head"><span class="sysdlg-title" id="confirmModalTitle">確認</span></div>
+    <div class="sysdlg-body" id="confirmModalMsg"></div>
+    <div class="sysdlg-foot">
+      <!-- AH313（2026-09-17，Tim 任務67）：全系統統一「往下走的放左邊、不往下走的放右邊」，
+           所以確定在左、取消在右。**DOM 順序就是視覺順序**，不要用 CSS 調位置——
+           鍵盤 Tab 的順序跟螢幕閱讀器讀的順序都跟著 DOM 走，用 CSS 翻面會變成看到的跟讀到的相反 -->
+      <button class="sysdlg-btn danger" id="confirmModalOkBtn">確定</button>
+      <button class="sysdlg-btn" id="confirmModalCancelBtn" onclick="closeConfirmModal()">取消</button>
+    </div>
+  </div>
+</div>
+<div class="sysdlg-overlay" id="alertModalOverlay" style="display:none; z-index:310;">
+  <div class="sysdlg-box" style="width:460px;">
+    <div class="sysdlg-head">
+      <span class="sysdlg-title" id="alertModalTitle">提醒</span>
+      <a href="javascript:void(0)" onclick="closeAlertModal()" title="關閉">✕</a>
+    </div>
+    <div class="sysdlg-body" id="alertModalMsg"></div>
+    <div class="sysdlg-foot"><button class="sysdlg-btn primary" id="alertModalOkBtn" onclick="closeAlertModal()">知道了</button></div>
+  </div>
+</div>
+
+<script>
+// ============ 2026-09-16新增(AH298，Tim 任務48)：應徵者填履歷 ============
+// 主管私下跟人選談好面談時間、轉給 HR 之後，系統裡這個人幾乎沒有資料（只有姓名跟聯絡
+// 方式）。這一頁就是請應徵者自己把履歷補上來的地方。
+//
+// 用 token 認人，不用流水號——比照 Offer 回覆頁：流水號猜得到，猜得到就看得到別人的資料。
+// 這一頁只讀寫「這個 token 對應到的那一位」，其他人的資料連讀都不讀。
+const RESUME_TOKEN = new URLSearchParams(location.search).get("token") || "";
+function loadCandidates(){ try{ return JSON.parse(localStorage.getItem("demo_candidates") || "null"); }catch(e){ return null; } }
+function saveCandidates(list){ localStorage.setItem("demo_candidates", JSON.stringify(list)); }
+function shortDate(){ const d=new Date(); return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`; }
+function nowFull(){ return new Date().toLocaleString("zh-TW", { hour12:false }); }
+
+// 履歷補進來之後，那張「請 HR 追履歷」的任務就沒有存在的理由了——這裡直接收掉。
+// 不收的話 HR 的收件匣會一直掛著一件已經完成的事，久了就沒有人相信那個清單。
+function clearResumeChaseTask(candId){
+  try{
+    const list = JSON.parse(localStorage.getItem("demo_resume_chase_tasks") || "[]");
+    localStorage.setItem("demo_resume_chase_tasks",
+      JSON.stringify(list.filter(t => t.candidateId !== candId)));
+  }catch(e){}
+}
+
+function findCandidate(){
+  const list = loadCandidates() || [];
+  if(!RESUME_TOKEN) return null;
+  return list.find(x => x.resumeToken && x.resumeToken === RESUME_TOKEN) || null;
+}
+
+function demoCtrlHtml(c){
+  return `<div>這是應徵者會看到的畫面。示範用連結：<code>?token=${RESUME_TOKEN || "（沒有帶 token）"}</code>`
+    + (c ? `　｜　目前這一份是「${c.name}」的` : "") + `</div>`;
+}
+
+const EDU_OPTIONS = ["高中職","專科","大學","碩士","博士"];
+
+function render(){
+  const c = findCandidate();
+  document.getElementById("democtrl").innerHTML = demoCtrlHtml(c);
+  const wrap = document.getElementById("mainArea");
+  if(!c){
+    wrap.innerHTML = `<div class="card"><div class="emptystate">此連結無效或已過期，如有疑問請與人力資源單位聯繫。</div></div>`;
+    return;
+  }
+  // CH-117（11/11，Tim 330）：補履歷一律到應徵者首頁「我的資料」，這一頁只負責把人帶過去（舊連結還是能用）
+  if(c.resumePending || c.v511Invite){   // v511：有附履歷的也寄連結請本人補完基本資料
+    const to = `應徵者首頁_新版.html?login=${encodeURIComponent(c.email || "")}#signin/${encodeURIComponent("#profile/edit")}`;
+    wrap.innerHTML = `<div class="card"><div class="greet">${c.name} 您好，</div>
+      <div class="rdone">${c.resumeFileName ? `我們已經收到您的履歷檔（${String(c.resumeFileName).replace(/[<>&"]/g, "")}），請到應徵者首頁的「我的資料」補完基本資料。` : "請到應徵者首頁的「我的資料」補上學歷、工作經歷等資料。"}用 Email 和密碼登入（第一次使用請先建立帳號，或按「忘記密碼／第一次設定密碼」收信設定）；補完按儲存就完成了，之後應徵其他職缺也會自動帶入。
+      <div style="margin-top:14px"><a class="btn-primary" style="display:inline-block;padding:9px 20px;border-radius:9px;background:#C9662A;color:#fff;text-decoration:none;font-weight:700" href="${to}">前往我的資料</a></div>
+      <div style="margin-top:8px;font-size:12px;color:#8C837C">正在帶您過去…</div></div></div>`;
+    setTimeout(() => { location.href = to; }, 1500);
+    return;
+  }
+  // 已經填過了就不要再給一次空白表單——應徵者會以為上次沒送出，重填一次覆蓋掉自己的資料
+  if(!c.resumePending){
+    const iv = c.interview || {};
+    const slot = iv.confirmedSlot;
+    wrap.innerHTML = `<div class="card">
+      <div class="greet">${c.name} 您好，</div>
+      <div class="rdone">您的履歷已經在 <b>${c.resumeSubmittedAt || "先前"}</b> 送出，我們已經收到了。
+        ${slot ? `<br>面談時間：<b>${slot.label}</b>，屆時見。` : ""}
+        <br>如果資料需要更正，請直接與聯繫您的人力資源同仁說一聲。</div>
+    </div>`;
+    return;
+  }
+  const iv = c.interview || {};
+  const slot = iv.confirmedSlot;
+  const mgr = (c.mgrDirect && c.mgrDirect.by) || "";
+  wrap.innerHTML = `
+  <div class="card">
+    <div class="greet">${c.name} 您好，</div>
+    <div class="lead">感謝您與${mgr ? ` ${mgr} ` : ""}的洽談。面談時間已經為您保留${slot ? `：<b>${slot.label}</b>` : ""}。<br>
+      在面談之前，麻煩您花幾分鐘填寫以下基本資料，讓面談的同仁先瞭解您的背景。</div>
+
+    <div class="rsect">基本資料</div>
+    <div class="rrow2">
+      <div class="rfield"><label>姓名</label><input type="text" id="fName" class="rlocked" value="${c.name || ""}" readonly></div>
+      <div class="rfield"><label>英文姓名</label><input type="text" id="fNameEn" value="${c.nameEn || ""}" placeholder="Kuan-Ting Chen"></div>
+    </div>
+    <div class="rrow2">
+      <div class="rfield"><label>聯絡電話<span class="rreq">*</span></label><input type="text" id="fPhone" value="${(c.phone && c.phone !== "—") ? c.phone : ""}" placeholder="0912-000-000"></div>
+      <div class="rfield"><label>Email</label><input type="text" id="fEmail" class="rlocked" value="${c.email || ""}" readonly></div>
+    </div>
+    <div class="rfield"><label>目前居住地</label><input type="text" id="fLoc" value="${(c.loc && c.loc !== "—") ? c.loc : ""}" placeholder="新竹市"></div>
+
+    <div class="rsect">學歷</div>
+    <div class="rrow2">
+      <div class="rfield"><label>最高學歷<span class="rreq">*</span></label>
+        <select id="fEduLevel">${["", ...EDU_OPTIONS].map(o=>`<option value="${o}">${o || "請選擇"}</option>`).join("")}</select></div>
+      <div class="rfield"><label>學校・科系<span class="rreq">*</span></label><input type="text" id="fEduSchool" placeholder="國立中央大學・資訊工程學系"></div>
+    </div>
+
+    <div class="rsect">工作經歷</div>
+    <div class="rrow2">
+      <div class="rfield"><label>相關工作年資<span class="rreq">*</span></label><input type="text" id="fYear" placeholder="5 年"></div>
+      <div class="rfield"><label>可到職日</label><input type="text" id="fAvail" placeholder="隨時／需 30 天">
+        <div class="rhint">還在職的話，請填您預估需要的交接時間</div></div>
+    </div>
+    <div class="rfield"><label>目前／最近任職公司與職稱<span class="rreq">*</span></label>
+      <input type="text" id="fCompany" placeholder="某科技公司・韌體工程師"></div>
+    <div class="rfield"><label>專長與技能</label><input type="text" id="fSkills" placeholder="C/C++、RTOS、Modbus">
+      <div class="rhint">用頓號分隔即可</div></div>
+    <div class="rfield"><label>簡短自我介紹</label><textarea id="fIntro" placeholder="用三五句話介紹您的背景與想應徵這個職務的原因"></textarea></div>
+
+    <div class="rsect">履歷檔案</div>
+    <div class="rfield">
+      <div class="rfilebox">
+        <input type="file" id="fFile" onchange="onResumeFilePicked()">
+        <div class="rfilename" id="fFileName">尚未選擇檔案</div>
+        <div class="rhint">可以不附。附了的話，面談的同仁會一併看到。（這是原型，檔案不會真的上傳，只會記下檔名）</div>
+      </div>
+    </div>
+
+    <div class="rfield" style="margin-top:20px;">
+      <button class="btn btn-teal btn-block" onclick="submitResume()">送出履歷</button>
+      <div class="rhint" style="text-align:center;">送出後如需更正，請與聯繫您的人力資源同仁說一聲</div>
+    </div>
+  </div>`;
+}
+
+let pickedFileName = "";
+function onResumeFilePicked(){
+  const el = document.getElementById("fFile");
+  pickedFileName = (el && el.files && el.files[0]) ? el.files[0].name : "";
+  const label = document.getElementById("fFileName");
+  if(label) label.textContent = pickedFileName || "尚未選擇檔案";
+}
+
+function submitResume(){
+  const v = id => ((document.getElementById(id)||{}).value || "").trim();
+  const phone = v("fPhone"), eduLevel = v("fEduLevel"), eduSchool = v("fEduSchool"),
+        year = v("fYear"), company = v("fCompany");
+  // 必填的四項是面談官真的會看的東西。其餘留空沒關係——逼應徵者把每一格都填滿，
+  // 換來的通常是隨便填的內容，不是更完整的資料
+  if(!phone){ showAlertModal("請留下聯絡電話，方便我們在面談前與您聯繫。", "還有欄位沒填"); return; }
+  if(!eduLevel || !eduSchool){ showAlertModal("請填寫最高學歷與就讀的學校科系。", "還有欄位沒填"); return; }
+  if(!year){ showAlertModal("請填寫相關工作年資。", "還有欄位沒填"); return; }
+  if(!company){ showAlertModal("請填寫目前或最近任職的公司與職稱。", "還有欄位沒填"); return; }
+
+  const list = loadCandidates() || [];
+  const c = list.find(x => x.resumeToken && x.resumeToken === RESUME_TOKEN);
+  if(!c){ showAlertModal("此連結無效或已過期，如有疑問請與人力資源單位聯繫。", "連結無效"); return; }
+
+  c.nameEn = v("fNameEn") || c.nameEn || "";
+  c.phone = phone;
+  c.loc = v("fLoc") || "—";
+  c.edu = `${eduSchool}・${eduLevel}`;
+  c.year = year;
+  c.date = v("fAvail") || "—";
+  c.company = company;
+  c.skills = v("fSkills") || "—";
+  c.intro = v("fIntro") || "";
+  if(pickedFileName) c.resumeFileName = pickedFileName;
+  // 這三行是「等履歷」這個狀態真正結束的地方：旗標關掉、記下時間、清掉給 HR 的任務。
+  // 面談評估表的卡控看的就是這個旗標，關掉之後面談官立刻送得出去
+  c.resumePending = false;
+  c.resumeSubmittedAt = nowFull();
+  c.updated = shortDate();
+  c.note = "應徵者已補填履歷，面談時間照原訂";
+  saveCandidates(list);
+  clearResumeChaseTask(c.id);
+  render();
+  showAlertModal("您的履歷已經送出，感謝您撥空填寫。我們面談時見。", "已收到");
+}
+
+render();
+
+// ============ 2026-09-11新增(AH268)：系統樣式的提示／確認視窗 ============
+// 取代瀏覽器原生 alert()／confirm()，緣由見 <style> 裡 .sysdlg-overlay 上方那段。
+// **這一份在每個頁面各自維護一份**（專案既有的「不共用模組」慣例），函式名稱、參數、元素 id
+// 都跟新人申請單_新版.html 那一份完全一致，改動時要八個檔案一起改。
+//
+// 每一處呼叫都自己講清楚標題（showAlertModal 的第二個參數）——AH263 初版是用「第一段夠短就
+// 當標題」的字數門檻自動猜，獨立QA抓到兩個問題：①十二則訊息只有三則猜得到，②同一則訊息的
+// 標題會隨組織名稱長短跑掉。訊息本文一個字都沒改，只是開頭那句結論拿去當標題之後，內文就
+// 不再重複印一次。
+//
+// 所有取元素的地方都做了 null 防呆：blockPageIfNoDomainAccess() 會把整個 body 換成「無權限」
+// 提示，那時候這些元素都不存在（跟 2026-08-16 QA-AG2-1 同一類問題）。
+function sysdlgEl(id){ try{ return document.getElementById(id); }catch(e){ return null; } }
+// 2026-09-12(AH271)：視窗要打開時，先把底部那條浮動提示收掉。
+// 【為什麼不是把浮動提示疊到視窗上面】AH269 本來是那樣做的（把它拉到最上層，免得被遮罩
+// 壓暗），獨立QA實測抓到那是把 AH268 修掉的 CRITICAL 換一個方向放回來：浮動提示沒有設成
+// 「點不到」，在 1366×660 這種常見的公司筆電解析度下，它整條橫在確認視窗的按鈕上——**取消
+// 跟確定兩顆都按不動**；更糟的是收件匣那種帶連結的浮動提示，使用者以為在點視窗裡的東西，
+// 實際點到連結、整頁被導走，手上正在做的事一起消失。
+// 改成「視窗一開就把它收掉」：兩者本來就不該同時存在（浮動提示是上一個動作的回報，視窗是
+// 下一件要你決定的事），而且原本那個「被壓暗看不清楚」的抱怨也一併沒了。
+function sysdlgHideToast(){
+  const t = sysdlgEl("toast");
+  if(!t) return;
+  t.classList.remove("show");        // 絕大部分頁面用 class 控制，移掉就收起來了
+  // **行內樣式只有在這一頁本來就用行內樣式控制時才碰**（目前只有人才庫，它的浮動提示是
+  // 動態建出來、用 opacity 控制的）。初版無條件寫 `t.style.opacity = "0"`，獨立QA抓到那是
+  // 一條 HIGH 回歸：行內樣式的優先權高過 class，而另外四頁的 CSS 根本沒有 opacity 這個屬性，
+  // 所以那個 0 會永久留著——**只要開過一次視窗，那一頁的浮動提示就再也顯示不出來**
+  //（刪卡片、送出、存草稿全部沒有成功回饋，新人申請單那條裡的「復原」按鈕也一起消失）。
+  // 空字串代表這一頁沒在用行內樣式，不要去動它
+  try{ if(t.style.opacity !== "") t.style.opacity = "0"; }catch(e){}
+}
+let _confirmModalOnOk = null, _confirmModalReturnFocus = null;
+// opts：okLabel／cancelLabel／danger。不傳時＝紅字的「確定／取消」，跟原本 confirm() 用在
+// 不可逆動作上的語氣一致；danger:false 時改成主色按鈕（那是「要做的事」不是危險動作）
+function showConfirmModal(title, msg, onConfirm, opts){
+  const o = opts || {};
+  sysdlgHideToast();
+  const ov = sysdlgEl("confirmModalOverlay");
+  // 問不到就不要做。初版寫成「找不到視窗就直接執行」，獨立QA指出方向反了——這個視窗守的
+  // 都是不可逆動作，沒問到人就動手比什麼都不做危險得多。實務上只有畫面被「無權限」整個
+  // 換掉時才會走到這裡，那時本來就沒有按鈕可以按
+  if(!ov) return;
+  sysdlgEl("confirmModalTitle").textContent = title || "確認";
+  sysdlgEl("confirmModalMsg").textContent = (msg == null) ? "" : String(msg);
+  const okBtn = sysdlgEl("confirmModalOkBtn");
+  okBtn.textContent = o.okLabel || "確定";
+  sysdlgEl("confirmModalCancelBtn").textContent = o.cancelLabel || "取消";
+  okBtn.classList.toggle("danger", o.danger !== false);
+  okBtn.classList.toggle("primary", o.danger === false);
+  _confirmModalOnOk = onConfirm;
+  const wasOpen = ov.style.display === "flex";   // 同上：已經開著就不要重記還原點
+  ov.style.display = "flex";
+  // 焦點要進到視窗裡（原生 confirm() 的焦點一定在按鈕上）。不做的話鍵盤使用者按 Enter 會
+  // 再觸發一次背景那顆按鈕，等於又開一次同樣的視窗——獨立QA抓到的。
+  // **落在哪一顆要看這是什麼動作**：不可逆的動作（刪除、清空、重置）落在「取消」，手滑按
+  // Enter 不會出事；不是危險動作的（核准、送出）落在「確定」，那是使用者本來就要做的事——
+  // 一刀切全放「取消」的話，跨月送出那種流程按 Enter 會變成放棄送出（獨立QA第二輪抓到）
+  if(!wasOpen){
+    _confirmModalReturnFocus = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement : null;
+  }
+  try{ sysdlgEl(o.danger === false ? "confirmModalOkBtn" : "confirmModalCancelBtn").focus(); }catch(e){}
+}
+function closeConfirmModal(){
+  const ov = sysdlgEl("confirmModalOverlay");
+  if(ov) ov.style.display = "none";
+  _confirmModalOnOk = null;
+  const back = _confirmModalReturnFocus;
+  _confirmModalReturnFocus = null;
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
+let _alertModalReturnFocus = null;
+function showAlertModal(msg, title){
+  const raw = (msg == null) ? "" : String(msg);
+  sysdlgHideToast();
+  const ov = sysdlgEl("alertModalOverlay");
+  if(!ov) return;
+  let body = raw;
+  // 呼叫端給的標題如果剛好就是訊息的第一段，內文就不要再印一次
+  if(title){
+    const lead = raw.split("\n\n")[0].trim();
+    if(lead && lead.replace(/[。：:]$/, "") === title){
+      body = raw.split("\n\n").slice(1).join("\n\n");
+    }
+  }
+  sysdlgEl("alertModalTitle").textContent = title || "提醒";
+  sysdlgEl("alertModalMsg").textContent = body.trim();
+  // 完整原文留在容器上，之後要查「當初到底跳了什麼字」不用把標題跟內文拼回去
+  ov.dataset.msg = raw;
+  // **已經開著的時候不要重記還原點**：連續跳兩則訊息時，第二次記到的會是上一個視窗的
+  // 「知道了」按鈕，關掉之後焦點就打在一個已經隱藏的按鈕上、等於掉回頁面最上面
+  const wasOpen = ov.style.display === "flex";
+  ov.style.display = "flex";
+  if(!wasOpen){
+    _alertModalReturnFocus = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement : null;
+  }
+  try{ sysdlgEl("alertModalOkBtn").focus(); }catch(e){}
+}
+function closeAlertModal(){
+  const ov = sysdlgEl("alertModalOverlay");
+  if(!ov) return;
+  ov.style.display = "none";
+  delete ov.dataset.msg;   // 不清掉的話關掉之後還讀得到上一則已經不存在的訊息
+  // 原生 alert() 關掉之後焦點會回到原處，自製視窗不還原的話鍵盤使用者的位置整個丟失
+  const back = _alertModalReturnFocus;
+  _alertModalReturnFocus = null;
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
+(function initSysDlg(){
+  const aov = sysdlgEl("alertModalOverlay"), cov = sysdlgEl("confirmModalOverlay");
+  if(aov) aov.addEventListener("click", e=>{ if(e.target.id==="alertModalOverlay") closeAlertModal(); });
+  if(cov) cov.addEventListener("click", e=>{ if(e.target.id==="confirmModalOverlay") closeConfirmModal(); });
+  const okBtn = sysdlgEl("confirmModalOkBtn");
+  if(okBtn) okBtn.addEventListener("click", ()=>{
+    const fn = _confirmModalOnOk;
+    closeConfirmModal();
+    if(fn) fn();
+  });
+  // Esc 關掉——原生視窗按 Esc 就會關，少了這個鍵盤使用者會覺得被關住。提示視窗疊在確認視窗
+  // 之上，所以先關上面那個；同一頁不該有「這個關得掉、隔壁那個關不掉」兩套鍵盤行為。
+  // **一定要用捕獲階段(第三個參數 true)並且把事件擋住**：獨立QA抓到的——人才庫_新版.html 早就有自己的
+  // 「Esc 關掉候選人抽屜」，它註冊得比這裡早，不擋的話按一次 Esc 會把提示視窗跟底下的抽屜一起
+  // 關掉，使用者的位置整個丟失（原生跳窗按 Esc 只會關掉跳窗本身）。沒有視窗開著時什麼都不做，
+  // 不影響各頁原本的 Esc 行為
+  // 視窗開著時 Tab 不可以跑到背後的元素上——原生跳窗是真的把整頁鎖住，自製的不會。
+  // 沒有這一段，鍵盤使用者會 Tab 到看不見（而且被遮罩蓋住點不到）的地方，完全迷路。
+  // 只在有視窗開著時介入；焦點跑掉（例如背景被重畫）時也拉回視窗裡
+  document.addEventListener("keydown", e=>{
+    if(e.key !== "Tab") return;
+    const a = sysdlgEl("alertModalOverlay"), c = sysdlgEl("confirmModalOverlay");
+    const box = (a && a.style.display === "flex") ? a
+              : ((c && c.style.display === "flex") ? c : null);
+    if(!box) return;
+    const items = [...box.querySelectorAll("button, a[onclick], input, select, textarea")];
+    if(!items.length) return;
+    const first = items[0], last = items[items.length - 1], cur = document.activeElement;
+    if(!box.contains(cur)){ e.preventDefault(); first.focus(); return; }
+    if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+  }, true);
+  document.addEventListener("keydown", e=>{
+    if(e.key !== "Escape") return;
+    const a = sysdlgEl("alertModalOverlay"), c = sysdlgEl("confirmModalOverlay");
+    const aOpen = !!(a && a.style.display === "flex"), cOpen = !!(c && c.style.display === "flex");
+    if(!aOpen && !cOpen) return;
+    e.stopPropagation();
+    if(e.stopImmediatePropagation) e.stopImmediatePropagation();
+    e.preventDefault();
+    if(aOpen){ closeAlertModal(); return; }
+    closeConfirmModal();
+  }, true);
+})();
+</script>
+
+</body>
+</html>

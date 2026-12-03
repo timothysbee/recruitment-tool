@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script id="c136js">
+/* ===== CH-136（11/18，Tim：應徵者上傳的作答檔主管打不開）=====
+   原因：示範系統把檔案內容（題目檔、作答檔、掃描檔、成績單…）整個存在瀏覽器的小倉庫（約 5 MB，所有頁面共用），幾個檔案就滿了
+   修法：檔案內容改存瀏覽器的大倉庫（IndexedDB，空間大很多）；小倉庫裡只留一個編號「idb:f…」
+   ・存：任何頁面存資料時，超過 4 KB 的檔案內容自動搬到大倉庫、換成編號（各頁原本的程式不用改）
+   ・讀：大倉庫載好後，讀資料時編號自動換回檔案內容；還沒載好時，點連結／圖片會自己去大倉庫拿
+   ・舊資料：打開任何一頁時，小倉庫裡原本的檔案內容自動搬過去，空出空間（搬完才換成編號，不會掉資料）
+   放在每一頁最前面，要比其他程式早。各頁同一份 */
+(function(){
+  if(window.__c136) return; window.__c136 = true;
+  const SP = Storage.prototype, rawSet = SP.setItem, rawGet = SP.getItem;
+  const TK = /idb:f[0-9a-z]{6,}/g;
+  // 找出字串裡超過 4 KB 的 base64 檔案內容（不用正規式，檔案很大時正規式會當掉）
+  function swap(str, fn){
+    let out = "", pos = 0;
+    for(;;){
+      const i = str.indexOf("data:", pos); if(i < 0) break;
+      const c = str.indexOf(",", i), head = c > 0 ? str.slice(i, c) : "";
+      if(c < 0 || c - i > 120 || head.indexOf('"') >= 0 || head.indexOf(";base64") < 0){ out += str.slice(pos, i + 5); pos = i + 5; continue; }
+      let e = str.indexOf('"', c); if(e < 0) e = str.length;
+      if(e - c < 4000){ out += str.slice(pos, e); pos = e; continue; }
+      out += str.slice(pos, i) + fn(str.slice(i, e)); pos = e;
+    }
+    return pos ? out + str.slice(pos) : str;
+  }
+  const cache = new Map(), byStr = new Map(), saved = new Set();
+  let db = null, ready = false; const waiters = [];
+  function h(s){ let a = 0x811c9dc5, b = 0x01000193 ^ s.length; for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) + (i & 255); } return "f" + (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function put(id, s){ if(saved.has(id) || !db) return null; try{ const tx = db.transaction("f", "readwrite"); tx.objectStore("f").put(s, id); saved.add(id); return tx; }catch(e){ return null; } }
+  function pending(){ return [...cache.keys()].filter(id => !saved.has(id)); }
+  function extract(str){
+    if(typeof str !== "string" || str.length < 4000 || str.indexOf("data:") < 0) return str;
+    return swap(str, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } if(!cache.has(id)) cache.set(id, m); put(id, m); return id; });
+  }
+  function hydrate(str){ if(typeof str !== "string" || str.indexOf("idb:f") < 0) return str; return str.replace(TK, t => cache.get(t) || t); }
+  SP.setItem = function(k, v){ if(this === window.localStorage){ try{ v = extract(String(v)); }catch(e){} } return rawSet.call(this, k, v); };
+  SP.getItem = function(k){ const v = rawGet.call(this, k); if(this === window.localStorage && v){ try{ return hydrate(v); }catch(e){} } return v; };
+  // 拿檔案內容（還沒載好就直接去大倉庫拿）
+  function get(t){ return new Promise(res => { if(!t || String(t).indexOf("idb:f") !== 0) return res(t); if(cache.has(t)) return res(cache.get(t)); if(!db) return waiters.push(() => res(cache.get(t) || t));
+    try{ const rq = db.transaction("f").objectStore("f").get(t); rq.onsuccess = () => { if(rq.result){ cache.set(t, rq.result); byStr.set(rq.result, t); saved.add(t); } res(rq.result || t); }; rq.onerror = () => res(t); }catch(e){ res(t); } }); }
+  window.c136Get = get; window.c136Ready = () => ready;
+  // 畫面上還是編號的連結、圖片：換成真的內容
+  function fixEl(el){ ["src","href"].forEach(a => { const v = el.getAttribute && el.getAttribute(a); if(v && v.indexOf("idb:f") === 0 && cache.has(v)) el.setAttribute(a, cache.get(v)); }); }
+  function fixAll(root){ try{ (root || document).querySelectorAll('[src^="idb:f"],[href^="idb:f"]').forEach(fixEl); }catch(e){} }
+  document.addEventListener("click", e => { const a = e.target && e.target.closest && e.target.closest('a[href^="idb:f"]'); if(!a) return; e.preventDefault(); e.stopPropagation();
+    get(a.getAttribute("href")).then(v => { if(v && v.indexOf("data:") === 0){ a.setAttribute("href", v); a.click(); } }); }, true);
+  try{ new MutationObserver(ms => { if(!ready) return; ms.forEach(m => { if(m.type === "attributes") fixEl(m.target); else m.addedNodes.forEach(n => { if(n.nodeType === 1){ fixEl(n); fixAll(n); } }); }); })
+    .observe(document.documentElement, { childList:true, subtree:true, attributes:true, attributeFilter:["src","href"] }); }catch(e){}
+  // 大倉庫：打開、載入、把小倉庫裡的舊檔案內容搬過去
+  try{
+    const rq = indexedDB.open("hrdemo_files", 1);
+    rq.onupgradeneeded = () => { try{ rq.result.createObjectStore("f"); }catch(e){} };
+    rq.onsuccess = () => {
+      db = rq.result;
+      const all = db.transaction("f").objectStore("f"), kr = all.getAllKeys(), vr = all.getAll();
+      vr.onsuccess = () => {
+        (kr.result || []).forEach((k, i) => { const s = vr.result[i]; if(typeof s === "string"){ cache.set(k, s); byStr.set(s, k); saved.add(k); } });
+        // 載好之前存進來、還沒寫進大倉庫的
+        const tx0 = pending().length ? db.transaction("f", "readwrite") : null; if(tx0) pending().forEach(id => { tx0.objectStore("f").put(cache.get(id), id); saved.add(id); });
+        // 搬舊資料：先寫進大倉庫，確定寫好了才把小倉庫換成編號
+        const ls = window.localStorage, keys = []; for(let i = 0; i < ls.length; i++) keys.push(ls.key(i));
+        const todo = keys.map(k => [k, rawGet.call(ls, k)]).filter(([k, v]) => v && v.length >= 4000 && v.indexOf("data:") >= 0);
+        const finish = () => { ready = true; waiters.splice(0).forEach(f => f()); fixAll(); try{ window.dispatchEvent(new Event("c136ready")); }catch(e){} };
+        if(!todo.length) return finish();
+        const tx = db.transaction("f", "readwrite"), out = [];
+        todo.forEach(([k, v]) => { const nv = swap(v, m => { let id = byStr.get(m); if(!id){ id = "idb:" + h(m); byStr.set(m, id); } cache.set(id, m); if(!saved.has(id)){ tx.objectStore("f").put(m, id); saved.add(id); } return id; }); out.push([k, v, nv]); });
+        tx.oncomplete = () => { out.forEach(([k, v, nv]) => { try{ if(rawGet.call(ls, k) === v) rawSet.call(ls, k, nv); }catch(e){} }); finish(); };
+        tx.onerror = tx.onabort = () => finish();
+      };
+      vr.onerror = () => { ready = true; };
+    };
+  }catch(e){}
+})();
+</script>
+
+<meta charset="UTF-8">
+<title>錄用通知回覆（原型 v1）— 應徵者端（新版設計）</title>
+<style>
+  :root{
+    --navy:#2A2016; --navy2:#1E1610; --teal:#C9662A; --teal-dark:#A6501E;
+    --bg-page:#FDFBF7; --bg:#F3EADC; --card:#FFFFFF; --border:rgba(42,32,22,.12); --text:#2B2420; --text-muted:#77685C;
+    --link:#C9662A; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
+    --orange:#B4690E; --purple:#6754A6; --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
+    --ai-bg:#FCEEE0; --ai-b:rgba(201,102,42,.22); --ai:#B85A24;
+  }
+  *{box-sizing:border-box;}
+  /* 你反應公司主管年紀偏長，整個系統字體要再大一些——不逐一改每個元素的px字級（數量太多），
+     改用html{zoom}整頁等比放大15%，字體、間距、圖示一起等比變大，版面比例不會跑掉，
+     跟總覽_新版.html等其他頁面用同一個放大倍率，看起來才會一致 */
+  html{zoom:1.15;}
+  body{margin:0; background:var(--bg-page); color:var(--text); font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif; font-size:14px;}
+
+  /* 跟「應徵者面談時段選擇頁」同一套外部端樣式：沒有內部系統的頂部導覽，改成單純的品牌條 */
+  .extranav{background:var(--navy); color:#fff; padding:14px 20px; font-weight:700; font-size:15px; display:flex; align-items:center; gap:8px;}
+  .extranav .sq{width:20px;height:20px;background:var(--teal);border-radius:5px;display:inline-block;}
+
+  .page{max-width:600px; margin:0 auto; padding:26px 18px 60px;}
+
+  .democtrl{background:var(--ai-bg); border:1px solid var(--ai-b); border-radius:8px; padding:10px 14px; margin-bottom:18px; font-size:12px; color:var(--ai); line-height:1.6;}
+  .democtrl .linklike2{color:var(--ai); text-decoration:underline; cursor:pointer; font-weight:700;}
+
+  .card{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px 22px; margin-bottom:16px; box-shadow:0 1px 3px rgba(18,54,70,.06);}
+  .greet{font-size:15px; color:var(--navy); margin:0 0 6px; font-weight:700;}
+  .lead{font-size:13px; color:var(--text-muted); line-height:1.7; margin-bottom:16px;}
+
+  .detailrow{display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-size:13px; gap:14px;}
+  .detailrow:last-child{border-bottom:none;}
+  .detailrow .k{color:var(--text-muted); flex-shrink:0; width:92px;}
+  .detailrow .v{text-align:right; flex:1;}
+  .detailrow .v.strong{font-weight:700; color:var(--navy);}
+
+  .btn{border:none; border-radius:6px; padding:9px 16px; font-size:13px; cursor:pointer; font-weight:700; font-family:inherit;}
+  .btn-teal{background:var(--teal); color:#fff;}
+  .btn-teal:hover{background:var(--teal-dark);}
+  .btn-ghost{background:#fff; border:1px solid var(--border); color:var(--text);}
+  .btn-block{width:100%; padding:11px 16px; font-size:14px;}
+  .btn-outline-red{background:#fff; border:1px solid var(--red); color:var(--red);}
+  .btn-outline-orange{background:#fff; border:1px solid var(--orange); color:var(--orange);}
+  /* 2026-08-20 UIUX健檢：「申請延期到職」本身是中性動作(不是警告/錯誤)，原本卻用了跟警告
+     訊息同一種橘色，容易讓候選人誤會是在提示問題；改用中性的藍色，跟接受(teal)/婉拒(red)
+     視覺上明確區隔成三種不同性質的動作 */
+  .btn-outline-blue{background:#fff; border:1px solid var(--blue); color:var(--blue);}
+
+  .actionrow{display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;}
+  .actionrow button{flex:1; min-width:140px;}
+
+  /* AH313：需要人動手的一律做成按鈕，這一頁沒有在用 .linklike，孤兒樣式收掉 */
+
+  .formbox{background:#F8FAFA; border:1px dashed var(--border); border-radius:8px; padding:14px; margin-top:14px;}
+  .formbox .hint{font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.6;}
+  .formbox label{font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;}
+  .formbox input, .formbox textarea{width:100%; border:1px solid var(--border); border-radius:6px; padding:8px 9px; font-size:13px; font-family:inherit; margin-bottom:10px;}
+  .formbox textarea{resize:vertical;}
+
+  .pendingstate{text-align:center; padding:20px 10px;}
+  .pendingstate .ic{font-size:32px; margin-bottom:8px;}
+  .pendingstate h3{font-size:15px; color:var(--navy); margin:0 0 6px;}
+  .pendingstate p{font-size:12.5px; color:var(--text-muted); margin:0; line-height:1.7;}
+
+  .confirmbanner{background:#F0FAF8; border:1px solid var(--teal); border-radius:10px; padding:16px 18px; text-align:center; margin-bottom:16px;}
+  .confirmbanner.warn{background:var(--warn-bg); border-color:var(--warn-b);}
+  .confirmbanner.muted{background:#F4F5F6; border-color:var(--border);}
+  .confirmbanner .ic{font-size:30px;}
+  .confirmbanner h2{font-size:17px; color:var(--navy); margin:8px 0 4px;}
+  .confirmbanner .sub{font-size:13px; color:var(--text-muted);}
+
+  .noteline{font-size:11.5px; color:var(--text-muted); background:#F6F9F8; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-top:14px; line-height:1.7;}
+  .designnote{font-size:11px; color:var(--ai); background:var(--ai-bg); border:1px dashed var(--ai-b); border-radius:8px; padding:9px 11px; margin-top:10px; line-height:1.6;}
+  .emptystate{text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;}
+
+  .foot{text-align:center; font-size:11px; color:var(--gray); margin-top:16px;}
+
+  /* 2026-08-20新增過「應徵旅程進度條」，2026-08-24 Tim回饋：「應徵者的畫面不用出現上方的
+     流程，錄用通知書也是」——4個應徵者外部頁面(此檔案+錄用通知書/面談選時段/推薦查核頁)
+     的橫向進度條(.journeystrip／journeyStripHtml())已整段移除，CSS/JS都拿掉，不留死代碼 */
+
+  /* ============ 2026-09-11新增(AH268)：系統樣式的提示／確認視窗 ============
+     Tim 2026-09-10 實機：「**這邊的提示訊息 請改成系統pop up的樣式，不要用網頁的**」，AH263 先在
+     新人申請單_新版.html 做了一份；2026-09-11 他確認「全站 143 個都換」，這一輪推到全站。
+     瀏覽器原生的 alert()／confirm() 會在最上面掛一條「This page says」、按鈕是瀏覽器自己的灰色
+     OK，看起來像網頁出錯而不是系統在跟你講話；訊息愈長愈難讀（沒有標題、沒有段落層次）。
+     **刻意用自己的 class 名稱（sysdlg-*），不沿用各頁既有的 .modaloverlay/.modalbox**——人才庫_新版.html
+     跟後臺管理_新版.html 已經有自己的同名樣式，共用會互相污染。外觀刻意跟新人申請單_新版.html 那一份做得
+     一模一樣（同樣的圓角、陰影、標題列、按鈕位置），使用者在頁面之間切換看到的是同一個視窗。 */
+  .sysdlg-overlay{position:fixed; inset:0; background:rgba(20,26,20,.5); display:none; align-items:center; justify-content:center;}
+  .sysdlg-box{background:#fff; border-radius:14px; max-width:92vw; max-height:80vh; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,.28);}
+  .sysdlg-head{padding:16px 20px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:14px;}
+  .sysdlg-title{font-weight:700; font-size:15.5px; color:var(--navy);}
+  .sysdlg-head a{color:var(--text-muted); cursor:pointer; font-weight:400; font-size:17px; text-decoration:none; line-height:1;}
+  .sysdlg-head a:hover{color:var(--text);}
+  .sysdlg-body{padding:16px 20px 18px; overflow-y:auto; background:#fff; white-space:pre-line; font-size:13.5px; color:var(--text); line-height:1.75;}
+  .sysdlg-foot{padding:12px 20px 18px; display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--border); background:#fff;}
+  .sysdlg-btn{font-size:13px; font-weight:700; padding:8px 16px; border-radius:8px; cursor:pointer; border:1px solid var(--border); background:#fff; color:var(--text);}
+  .sysdlg-btn:hover{border-color:var(--teal);}
+  .sysdlg-btn.primary{background:var(--teal); border-color:var(--teal); color:#fff;}
+  .sysdlg-btn.danger{color:#B23B3B; border-color:#E0BDBD;}
+</style>
+<style>
+/* ==========================================================================
+   全站共用設計語彙（2026-09-13）
+   這一整段每一頁都一模一樣，是「同一套系統」的來源。
+   它是覆蓋層：上面原本的樣式一行都沒刪，所有計算、資料、元素代號全部沒動，
+   這裡只重新定義「長什麼樣子」。要退回舊版，把這一段刪掉即可。
+
+   四條規則：
+   ① 顏色只在有意義的時候出現：可互動＝赤陶橘；需要留意＝琥珀；
+      逾期／阻塞＝紅；完成／達標＝綠。流程階段本身不給顏色（階段沒有好壞）。
+   ② 一個畫面只有一個主角，其他依序退到背景。
+   ③ 字級收斂成七級（10.5／11.5／12.5／13.5／15／19／30），圓角兩種，陰影一種。
+   ④ 專業使用者用掃的：密度要夠，數字一律等寬對齊。
+   ========================================================================== */
+:root{
+  --nk:#1C1917; --nk2:#57534E; --nk3:#8C837C;
+  --nline:#E7E1D9; --nline2:#F1ECE5;
+  --nsurf:#FFFFFF; --ncanvas:#FAF8F5; --nraise:#F7F3ED;
+  --nacc:#C9662A; --nacc-d:#A6501E; --nacc-w:#FBF0E7;
+  --nwarn:#B4690E; --nwarn-w:#FBF3E7;
+  --ndang:#B23B3B; --ndang-w:#F9EDED;
+  --nok:#237A4E;  --nok-w:#EAF3ED;
+  --nshadow:0 1px 2px rgba(28,25,23,.05), 0 4px 14px rgba(28,25,23,.045);
+
+  /* 把舊有的色票全部接到新的語彙上——這一步是關鍵：
+     十四個頁面裡到處寫死的 var(--teal)／var(--bg-page)… 不用逐一改，
+     直接在這裡改指向，整站顏色就一起收斂了。
+     （職缺列表那一頁的 --teal 原本是綠色，跟其他十三頁不同套，也一併收進來） */
+  --teal:#C9662A; --teal-dark:#A6501E;
+  --bg-page:#FAF8F5; --bg:#F7F3ED; --card:#FFFFFF;
+  --border:#E7E1D9; --hairline:#F1ECE5;
+  --text:#1C1917; --text-muted:#57534E; --link:#A6501E;
+  --green:#237A4E; --red:#B23B3B; --orange:#B4690E;
+  --gray:#8C837C; --navy:#1C1917; --navy2:#1C1917;
+  --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
+  --ai-bg:#FBF0E7; --ai-b:rgba(201,102,42,.22); --ai:#A6501E;
+}
+body{background:var(--ncanvas); color:var(--nk);
+  font-feature-settings:"tnum" 1, "ss01" 1;}
+
+/* ---------- 頂列 ---------- */
+.topnav{background:rgba(255,255,255,.88); border-bottom:1px solid var(--nline);
+  height:54px; box-shadow:none;}
+.topnav .logo{color:var(--nk);}
+.topnav .logo .sq{background:var(--nacc); border-radius:6px;}
+.topnav .tabs a{color:var(--nk2); font-size:13px; letter-spacing:.01em; font-weight:500;}
+.topnav .tabs a:hover{color:var(--nk);}
+.topnav .tabs a.active{color:var(--nk); font-weight:600;
+  border-bottom:2px solid var(--nacc);}
+.topnav .tabs a.soon{opacity:.45;}
+.topnav .tabs a.soon .soonbadge{background:var(--nline2); color:var(--nk3);}
+.topnav .right{color:var(--nk2); font-size:12.5px;}
+/* 收件匣圖示＋未讀數字：整組尺寸都寫在這裡，不能只寫顏色——
+   職缺列表那一頁原本沒有這個元件（只有一個 📬 表情符號），
+   少了定位規則的話，未讀數字那顆紅點會被切掉一半。 */
+.inboxlink{position:relative; display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; border-radius:50%; color:var(--nk2); text-decoration:none;
+  vertical-align:middle; transition:background .15s, color .15s;}
+.inboxlink:hover{background:var(--nacc-w); color:var(--nacc-d);}
+.inboxbadge{display:none; position:absolute; top:-1px; right:-3px;
+  background:var(--ndang); color:#fff; font-size:10px; font-weight:700;
+  border-radius:9px; padding:1px 5px; line-height:1.3; min-width:15px;
+  text-align:center; box-shadow:0 0 0 2px var(--nsurf);}
+.topnav .right{overflow:visible;}
+
+/* ---------- 標題與麵包屑 ---------- */
+.pagehead{margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--nline);}
+.pagehead h1{font-size:19px; font-weight:700; letter-spacing:-.01em; color:var(--nk);}
+.crumb, .crumb a{font-size:12px; color:var(--nk3);}
+.crumb a{color:var(--nacc-d);}
+h1{letter-spacing:-.01em;}
+
+/* ---------- 按鈕 ---------- */
+.btn{border-radius:8px; font-weight:600; font-size:13px; padding:8px 16px;
+  box-shadow:none; transition:.15s;}
+.btn-teal, .btn-primary{background:var(--nacc); color:#fff; border:none;}
+.btn-teal:hover, .btn-primary:hover{background:var(--nacc-d);}
+.btn-ghost{background:var(--nsurf); border:1px solid var(--nline); color:var(--nk2);}
+.btn-ghost:hover{border-color:var(--nacc); color:var(--nacc-d);}
+.btn-danger, .btn.danger{background:var(--ndang); color:#fff;}
+
+/* ---------- 輸入元件 ---------- */
+input[type=text], input[type=search], input[type=date], input[type=number],
+input[type=email], input[type=tel], select, textarea{
+  border:1px solid var(--nline); border-radius:8px; color:var(--nk);
+  background:var(--nsurf); font-family:inherit;}
+input:focus, select:focus, textarea:focus{outline:none; border-color:var(--nacc);
+  box-shadow:0 0 0 3px var(--nacc-w);}
+::placeholder{color:var(--nk3);}
+
+/* ---------- 表格：密度夠、數字等寬右對齊 ---------- */
+table th{font-size:11px; font-weight:600; color:var(--nk3); letter-spacing:.02em;
+  border-bottom:1px solid var(--nline);}
+table td{font-size:12.5px; color:var(--nk); border-bottom:1px solid var(--nline2);}
+table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
+
+/* ---------- 卡片 ---------- */
+.card, .panel, .tablecard, .box{border-radius:12px; border-color:var(--nline);
+  box-shadow:none;}
+
+/* ---------- 提示／確認視窗 ---------- */
+.sysdlg-box{border-radius:12px; box-shadow:var(--nshadow); border:1px solid var(--nline);}
+.sysdlg-title{font-size:14px; font-weight:700; color:var(--nk);}
+.sysdlg-body{font-size:13px; color:var(--nk2); line-height:1.8;}
+.sysdlg-btn{border-radius:8px; font-size:12.5px; border:1px solid var(--nline);
+  background:var(--nsurf); color:var(--nk2);}
+.sysdlg-btn.primary{background:var(--nacc); color:#fff; border-color:var(--nacc);}
+.sysdlg-btn.danger{background:var(--ndang); color:#fff; border-color:var(--ndang);}
+
+/* ---------- 示範／測試用的東西，收成不搶戲的樣子 ---------- */
+.demo-tool, .demoreset{font-size:10.5px !important; color:var(--nk3) !important;}
+
+/* ---------- 手機（420 寬也要能用）---------- */
+@media (max-width:900px){
+  html{zoom:1;}
+  .page{padding-left:16px !important; padding-right:16px !important;}
+  .topnav{height:auto; flex-wrap:wrap; padding:8px 16px; gap:10px;}
+  .topnav .tabs{order:3; width:100%; overflow-x:auto; gap:16px; padding-bottom:2px;
+    flex-wrap:nowrap;}
+  .topnav .tabs a{padding:8px 0; white-space:nowrap; font-size:13px;}
+  .topnav .right{margin-left:auto;}
+  .pagehead{flex-direction:column; align-items:stretch;}
+  table{font-size:12px;}
+}
+
+/* ==========================================================================
+   狀態標籤：顏色只留給「有事」的狀態（2026-09-13）
+   舊版六個狀態各一個實心色塊（藍／橘／紫／灰藍／綠／灰），
+   而且最常見的「開放中」是最搶眼的藍色——整張表看下來滿滿都是藍點，
+   等於顏色沒有在告訴你任何事。
+   新規矩：
+     開放中   ＝ 正常在跑，不上色（中性外框）
+     簽核中   ＝ 等人簽，用系統的赤陶橘（＝有人要動作）
+     即將到期 ＝ 琥珀（時間快到了）
+     已過期   ＝ 琥珀（時間已經過了，該看一眼）
+     已補齊   ＝ 綠（完成）
+     已關閉／已凍結 ＝ 灰（不在跑了，退到背景）
+   六個狀態一個都沒有拿掉，只是把「沒事」的那些收成中性。
+   ========================================================================== */
+.status-pill{padding:2px 9px !important; border-radius:999px !important;
+  font-size:11px !important; font-weight:600 !important; display:inline-block;
+  white-space:nowrap; border:1px solid transparent;}
+.st-open{background:var(--nsurf) !important; border-color:var(--nline) !important;
+  color:var(--nk2) !important;}
+.st-pending{background:var(--nacc-w) !important; border-color:rgba(201,102,42,.32) !important;
+  color:var(--nacc-d) !important;}
+.st-due{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
+  color:var(--nwarn) !important;}
+.st-expired{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
+  color:var(--nwarn) !important;}
+.st-filled{background:var(--nok-w) !important; border-color:rgba(35,122,78,.30) !important;
+  color:var(--nok) !important;}
+.st-closed{background:var(--nraise) !important; border-color:var(--nline) !important;
+  color:var(--nk3) !important;}
+.st-frozen{background:var(--nraise) !important; border-color:var(--nline) !important;
+  color:var(--nk3) !important;}
+
+/* 底下那排圖例，顏色要跟上面的標籤對得起來 */
+.legend .stdot{width:8px; height:8px; border-radius:50%; display:inline-block;
+  margin-right:5px; vertical-align:middle;}
+.legend .stdot-open{background:var(--nk3);}
+.legend .stdot-pending{background:var(--nacc);}
+.legend .stdot-due{background:var(--nwarn);}
+.legend .stdot-expired{background:var(--nwarn);}
+.legend .stdot-filled{background:var(--nok);}
+.legend .stdot-frozen{background:var(--nline); border:1px solid var(--nk3);}
+
+/* 原因標籤：原因是分類，不是狀態，一律中性 */
+.reasonpill{background:var(--nraise) !important; border:1px solid var(--nline) !important;
+  color:var(--nk2) !important; border-radius:999px !important; font-weight:500 !important;}
+
+</style>
+
+<style>
+/* 2026-10-12（Tim：「整體應徵者畫面字體可以大一點」）：應徵者端（應徵者首頁、面談選時段、履歷填寫、Offer 回覆、
+   錄用通知書、推薦查核）整頁放大到 1.3 倍，內部招募系統維持 1.15；手機版不放大 */
+@media (min-width:901px){ html{zoom:1.3;} :root{--pz:1.3;} }
+</style>
+</head>
+<body>
+
+<div class="extranav"><span class="sq"></span>Wistron 人才招募</div>
+
+<div class="page">
+
+  <div class="democtrl" id="democtrl"></div>
+
+  <div id="mainArea"></div>
+
+  <div class="foot">此頁面模擬應徵者收到錄用通知信、點進連結後看到的畫面</div>
+</div>
+
+
+<!-- AH268：全站統一的提示（單向告知）／確認（要不要做）視窗，取代瀏覽器原生 alert()／confirm()。
+     完整緣由見 <style> 裡 .sysdlg-overlay 上方那段。
+     【z-index 為什麼是 300／310】獨立QA第一輪抓到的 CRITICAL：初版給 65／70，比各頁表單彈窗
+     （.fmodalOverlay，80）還低——結果「新增應徵者沒填姓名」這類訊息**整個被壓在表單彈窗底下，
+     使用者完全看不到**，而且點到的是表單彈窗的遮罩、會把剛填的內容關掉。比改之前更糟。
+     現在一律高過全站任何一層（目前最高的是 200），而且**不要再用「比某某高一階」這種相對寫法**：
+     這種視窗的定義就是「永遠在最上面」，任何人之後加新彈窗都不該需要回來改這裡。
+     提示視窗又比確認視窗高一階，因為確認之後有可能再跳一則告知，不能被蓋住。 -->
+<div class="sysdlg-overlay" id="confirmModalOverlay" style="display:none; z-index:300;">
+  <div class="sysdlg-box" style="width:430px;">
+    <div class="sysdlg-head"><span class="sysdlg-title" id="confirmModalTitle">確認</span></div>
+    <div class="sysdlg-body" id="confirmModalMsg"></div>
+    <div class="sysdlg-foot">
+      <!-- AH313（2026-09-17，Tim 任務67）：全系統統一「往下走的放左邊、不往下走的放右邊」，
+           所以確定在左、取消在右。**DOM 順序就是視覺順序**，不要用 CSS 調位置——
+           鍵盤 Tab 的順序跟螢幕閱讀器讀的順序都跟著 DOM 走，用 CSS 翻面會變成看到的跟讀到的相反 -->
+      <button class="sysdlg-btn danger" id="confirmModalOkBtn">確定</button>
+      <button class="sysdlg-btn" id="confirmModalCancelBtn" onclick="closeConfirmModal()">取消</button>
+    </div>
+  </div>
+</div>
+<div class="sysdlg-overlay" id="alertModalOverlay" style="display:none; z-index:310;">
+  <div class="sysdlg-box" style="width:460px;">
+    <div class="sysdlg-head">
+      <span class="sysdlg-title" id="alertModalTitle">提醒</span>
+      <a href="javascript:void(0)" onclick="closeAlertModal()" title="關閉">✕</a>
+    </div>
+    <div class="sysdlg-body" id="alertModalMsg"></div>
+    <div class="sysdlg-foot"><button class="sysdlg-btn primary" id="alertModalOkBtn" onclick="closeAlertModal()">知道了</button></div>
+  </div>
+</div>
+
+<script>
+// ===== AH611（Tim：主管面談不再只限兩次，後臺「基礎資料 → 面談次數」設定最多幾次，預設 2）=====
+// 第 1、2 次沿用原本的欄位（interview／interview2、firstInterviewEvals／secondInterviewEvals），
+// 第 3 次以後依序是 interview3、interview4…／interviewEvals3、interviewEvals4…，流程跟第二次完全一樣。
+// 第 2 次以後要「真的開過」（opened）才算數，跟原本第二次面談的判斷方式一樣。
+// 這一段在每個用到的頁面各放一份（專案慣例），改一邊要每一份一起改。
+const IV_MAX_ROUNDS_KEY = "demo_interview_max_rounds";
+const IV_CN_NUM = ["零","一","二","三","四","五","六","七","八","九","十"];
+function ivRoundKey(n){ n = Number(n) || 1; return n === 1 ? "interview" : n === 2 ? "interview2" : "interview" + n; }
+function ivEvalKey(n){ n = Number(n) || 1; return n === 1 ? "firstInterviewEvals" : n === 2 ? "secondInterviewEvals" : "interviewEvals" + n; }
+function ivRoundOpened(c, n){ if(!c) return false; if(n === 1) return !!c.interview; const iv = c[ivRoundKey(n)]; return !!(iv && iv.opened); }
+function latestIvRound(c){ let n = 1; while(n < 20 && ivRoundOpened(c, n + 1)) n++; return n; }
+function ivOpenedRounds(c){ const a = []; for(let n = 1; n <= latestIvRound(c); n++) if(n === 1 || ivRoundOpened(c, n)) a.push(n); return a; }
+function ivAllRoundKeys(c){ const a = ["interview"]; for(let n = 2; n <= 20; n++){ if(c && c[ivRoundKey(n)]) a.push(ivRoundKey(n)); else if(n > 2) break; } return a; }
+function ivOrdinal(n){ n = Number(n) || 1; return `第${IV_CN_NUM[n] || n}次`; }
+function maxIvRounds(){ let v = NaN; try{ v = Number(localStorage.getItem(IV_MAX_ROUNDS_KEY)); }catch(e){} return (v >= 1 && v <= 9) ? Math.floor(v) : 2; }
+function canAddIvRound(c){ return latestIvRound(c) < maxIvRounds(); }
+// ===== AH611 共用段結束 =====
+
+
+// 跟「職缺申請單詳情頁」／「應徵者面談時段選擇頁」同一份 localStorage（demo_candidates），
+// 不是另外編一份假資料。這頁是獨立檔案，不能跟內部系統共用JS，只共用資料本身，
+// 所以底下幾個小工具（recordStageChangeHere／shortDate／fmtMoney）都各自重刻一次
+//
+// 機密性設計：這個連結會透過email寄給應徵者本人，不能用候選人流水號（?id=1,2,3...）當查詢鍵——
+// 那種連結只要用猜的id就能翻到別人的錄用資料，等於誰都能看到別人的到職資訊、甚至代為回覆。
+// 改成用簽核收件匣核准最後一關時產生的一次性亂數權杖（?token=...，見 genOfferRespondToken()）
+// 查人，猜不到、也在候選人婉拒/被駁回後會失效（見主系統 applyOutcome）
+const RESPOND_TOKEN = new URLSearchParams(location.search).get("token") || "";
+
+function loadCandidates(){ try{ return JSON.parse(localStorage.getItem("demo_candidates") || "null"); }catch(e){ return null; } }
+function saveCandidates(list){ localStorage.setItem("demo_candidates", JSON.stringify(list)); }
+function shortDate(){ const d=new Date(); return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`; }
+function fmtMoney(amount, currency){ return `${currency || "TWD"} ${amount}`; }
+/* v995（11/12，Tim：「我要真的」）：人選每一步「進到這一步的時間」只用真的紀錄，不再推算。
+   原本示範資料沒有這些時間，系統照「每一步大概待幾天」加亂數往前推一組時間（給招募週期圖表有數字），
+   或在換階段時把原本那一步記成「當下」——存下來後跟真的紀錄分不出來，畫面就把猜的日期當真的顯示。
+   現在只認這些真的發生過、有年月日的紀錄：應徵日、決定安排面談、人選確認面談時間、決定任用、人選接受 Offer、到職日。
+   查不到的那一步就沒有時間（流程、階段歷程留空；招募週期不算那一段）。 */
+function v995RealStageLog(c){
+  if(!c) return [];
+  const T = v => { if(!v) return null; const s = String(v); if(!/^\d{4}[-\/]/.test(s)) return null; const d = new Date(s.replace(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/, (m, y, mo, da) => `${y}-${mo.padStart(2,"0")}-${da.padStart(2,"0")}`)); return isNaN(d) ? null : d; };
+  const at = {}; const put = (i, v) => { const d = T(v); if(d && !at[i]) at[i] = d; };
+  put(0, c.appliedAt || c.appliedDate);
+  const D = Array.isArray(c.decisionLog) ? c.decisionLog : [];
+  const adv = D.find(x => x && x.result === "advance" && /安排面談/.test(x.label || "")); if(adv) put(1, adv.at);
+  const iv = c.interview || {}; const cf = (iv.schedLog || []).find(x => x && x.type === "confirm"); if(cf) put(2, cf.at);
+  const hire = D.find(x => x && x.result === "hired"); if(hire) put(4, hire.at);
+  if(c.offerResponse && c.offerResponse.type === "accepted") put(5, c.offerResponse.respondedAt);
+  if(Number(c.stage) === 6 && c.onboarding) put(6, c.onboarding.date);
+  { const Dm = c.demoTimeline || {}; put(1, Dm.arrange); put(2, Dm.confirm); put(4, c.v807T2 && c.v807T2.submit); }   // v1000：沒有真的紀錄的那幾步，用示範資料寫好的示意日期；送出任用申請＝任用簽核開始
+  const st = Object.keys(at).map(Number).filter(i => i <= Number(c.stage)).sort((a, b) => a - b);
+  return st.map((i, k) => ({ stage:i, enteredAt: at[i].toISOString(), exitedAt: k < st.length - 1 ? at[st[k + 1]].toISOString() : (i === Number(c.stage) ? null : ""), fromRecord:true }));
+}
+function recordStageChangeHere(c, newStage){
+  if(!c.stageLog) c.stageLog = v995RealStageLog(c);   // v995：不再把原本那一步記成「當下」
+  const cur = c.stageLog[c.stageLog.length-1];
+  if(cur && cur.exitedAt===null) cur.exitedAt = new Date().toISOString();
+  c.stageLog.push({ stage:newStage, enteredAt:new Date().toISOString(), exitedAt:null });
+  c.stage = newStage;
+}
+
+// 2026-08-27新增(AH127，Tim回饋：「應徵者收到offer點了延期報到，請將任務推送至主管的
+// 收件夾，讓主管知道這件事情他需要處理」)：申請延期到職以前只更新這筆候選人資料本身
+// （postOfferStatus="postpone_requested"），沒有任何地方通知任何人——主管要剛好點開
+// 這位候選人的抽屜才會看到，等於是「候選人講了但沒人聽到」。改成比照系統裡其他任務
+// 型別的既有慣例（獨立localStorage key＋各自的load/save＋dispatch，見簽核收件匣_新版.html
+// HCTASK_KEY同一套寫法），推一筆任務進「簽核收件匣_新版.html」讀取的demo_onboard_postpone_tasks。
+// 2026-08-27修正(Tim回饋：「對齁 有兩次面試 那全部改成給HR好了 因為面試主管有可能是不同
+// 部門 這樣會出錯」)：指派對象原本比照primaryManagerOf()邏輯抓面談主管，但第二次面談的
+// 面談官可能是跨部門支援、不是這個req真正所屬部門的人，讓錯的人收到「核准延期」的任務。
+// 改成指派給負責這個req的HR/Recruiter：候選人進到HR面談關卡時，c.hrInterview.interviewers[0]
+// 就已經被寫入正確的負責HR人選（見簽核收件匣_新版.html ensureHrInterviewShape()，一旦寫入
+// 就不會再被清空），這裡直接讀那個值即可，不用在這個獨立檔案裡重新引入整套組織圖／
+// 權限成員解析（resolveOrgAssignee／ORG_PARENT／DEFAULT_SECURITY_MEMBERSHIP）依賴鏈。
+// 萬一candidate record上真的沒有c.hrInterview（理論上進到Offer階段一定經過HR面談，這裡
+// 只是保險），退而求其次去demo_hr_interview_tasks裡找這位候選人對應的hrName欄位。
+function loadOnboardPostponeTasks(){ try{ return JSON.parse(localStorage.getItem("demo_onboard_postpone_tasks") || "[]"); }catch(e){ return []; } }
+function saveOnboardPostponeTasks(list){ localStorage.setItem("demo_onboard_postpone_tasks", JSON.stringify(list)); }
+function resolveOnboardPostponeHrName(c){
+  const fromCand = c.hrInterview && c.hrInterview.interviewers && c.hrInterview.interviewers[0];
+  if(fromCand) return fromCand;
+  try{
+    const hrTasks = JSON.parse(localStorage.getItem("demo_hr_interview_tasks") || "[]");
+    const t = hrTasks.find(x=>x.candidateId===c.id);
+    if(t && t.hrName) return t.hrName;
+  }catch(e){}
+  return "（未指定負責HR）";
+}
+function dispatchOnboardPostponeTask(c, newDate, reason){
+  const tasks = loadOnboardPostponeTasks();
+  const tid = `postpone_${c.id}`;
+  // 同一位候選人如果先前已經有一筆延期任務（例如上一次申請被核准後又再申請一次），
+  // 先清掉舊的，收件匣同時間只會看到這位候選人最新的一筆延期申請
+  const filtered = tasks.filter(t=>t.id!==tid);
+  const hrName = resolveOnboardPostponeHrName(c);
+  const req = c.reqSnapshot || {};
+  filtered.push({
+    id: tid, candidateId: c.id, candidateName: c.name,
+    hrName,
+    reqNo: req.reqNo || "", reqTitle: req.reqTitle || "", dept: req.dept || "",
+    requestedDate: newDate, reason,
+    createdAt: new Date().toLocaleString("zh-TW", { hour12:false })
+  });
+  saveOnboardPostponeTasks(filtered);
+}
+
+// ===== 2026-10-09（第二版）遺珠／婉拒原因庫：一套原因庫，依關卡過濾 =====
+// Tim 定案（設計文件《招募各階段結果與原因設計》）：
+//  1. 每一個細節狀態只有三種結果：往下一關、遺珠（公司決定不往下走）、候選人婉拒（應徵者決定不往下走）。
+//  2. 遺珠、婉拒都從分好類的原因庫勾選，每個原因標好適用哪幾關；在哪一關按，就只看到那一關用得到的原因。
+//  3. 婉拒不管是 HR／主管代記、還是應徵者自己在網頁上按，一律必選原因，沒有「不方便說」。
+//  4. 按下去那一刻，系統自動記下當時的階段、細節狀態、時間（決定紀錄那一筆的 stageKey／stageLabel／subState／at），
+//     Cycle Time 也在同一刻停止計時——日期只有這一個來源。
+//  5. 不做「暫時保留」。
+// 原因庫存在 demo_reason_lib（後臺管理「基礎資料 → 遺珠與婉拒原因」維護）。預設值在用到的每個檔案各存一份
+// （專案「不共用模組」慣例）：職缺詳情頁、簽核收件匣、後臺管理、應徵者首頁、面談選時段、Offer回覆頁、人才庫、報表中心。
+// 改原因預設值要每一份一起改。
+// 舊版（只分「履歷評估」「面談之後」兩組的 demo_miss_reasons）第一次讀到時自動搬過來：改過的名稱沿用、
+// 停用的從那一組對應的關卡拿掉、自己加的原因歸在「自訂」分類。原因代碼跟舊版相同，舊紀錄不用改。
+/* RVLIB:START（履歷評估「待審閱／保留待決／逾期」的共用規則。來源是 review_state_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
+/* v168（Tim 10/19：主管看完履歷什麼都不點、換下一位 → 系統自動當「保留」，7 天提醒主管，之後每 7 天再提醒；用詞：待審閱／保留待決／逾 7 天）
+   履歷評估的兩種細節狀態：
+     待審閱＝主管還沒打開過這份履歷（HR 打開不算）；天數從進履歷評估那天算
+     保留待決＝主管打開過，但還沒安排面談、也沒遺珠；天數從主管第一次打開那天算（主管有評分也算看過）
+   滿 7 天提醒主管（每滿 7 天再提醒一次），滿 14 天 HR 也看得到。安排面談或遺珠之後就離開這兩格。 */
+var RV_MS_CACHE = null;
+function rvMgrNames(){
+  if(RV_MS_CACHE && Date.now() - RV_MS_CACHE.t < 1500) return RV_MS_CACHE.s;
+  const s = new Set();
+  try{ const by = {}; (typeof loadSecurityMembership === "function" ? loadSecurityMembership() : (JSON.parse(localStorage.getItem("demo_security_membership") || "[]") || [])).forEach(m=>{ if(m && m.person) (by[m.person] = by[m.person] || []).push(m.groupId); });
+    Object.keys(by).forEach(p=>{ const g = by[p]; if(g.includes("manager") && !g.includes("recruiter") && !g.includes("sysadmin")) s.add(p); }); }catch(e){}
+  RV_MS_CACHE = { t:Date.now(), s }; return s;
+}
+function rvParse(v){
+  if(!v) return null;
+  let d = new Date(v);
+  if(isNaN(d.getTime())){ const m = String(v).match(/^(\d{1,2})\/(\d{1,2})/); if(m){ d = new Date(); d.setMonth(+m[1]-1, +m[2]); } }
+  return isNaN(d.getTime()) ? null : d;
+}
+function rvDays(since){ if(!since) return 0; const a = new Date(since.getTime()); a.setHours(0,0,0,0); const b = new Date(); b.setHours(0,0,0,0); return Math.max(0, Math.round((b - a) / 86400000)); }
+function rvFirstMgrView(c){
+  const ms = rvMgrNames();
+  const e = (c.activityLog || []).find(x=>x && x.action==="resume_view_start" && ms.has(x.actor));
+  return e ? { at: rvParse(e.detail && e.detail.ts) || rvParse(e.at), by: e.actor } : null;
+}
+// 不看 status：結案當下記「當時的細節狀態」也用得到
+function rvState(c){
+  if(!c || Number(c.stage) !== 0) return null;
+  const v = rvFirstMgrView(c);
+  const seen = !!(v || c.resumeScore || c.resumeScoredAt);
+  // v919（11/9，Tim 282：點開逾期的履歷沒做決定就離開，收件匣的提醒就不見了）：
+  // 逾期天數一律從進履歷評估那天算，主管打開不會重新計算；「已保留幾天」才從第一次打開算（只用來顯示）
+  const l0 = (c.stageLog || []).find(e=>e && e.stage===0), entered = rvParse(l0 && l0.enteredAt) || rvParse(c.appliedAt);
+  const seenAt = v && v.at ? rvParse(v.at) || v.at : null;
+  const since = seen && seenAt ? seenAt : entered;
+  const days = rvDays(entered || since), heldDays = seen && seenAt ? rvDays(seenAt) : days;
+  return { key: seen ? "hold" : "unread", label: seen ? "保留待決" : "待審閱", since, days, heldDays, entered, viewer: v ? v.by : "", level: days >= 14 ? 2 : (days >= 7 ? 1 : 0) };
+}
+function rvInfo(c){ return (c && c.status==="active") ? rvState(c) : null; }
+function rvOverText(days){ return days >= 14 ? "逾 14 天" : (days >= 7 ? "逾 7 天" : ""); }
+function rvMd(d){ return d ? `${d.getMonth()+1}/${d.getDate()}` : ""; }
+/* RVLIB:END */
+/* STLIB:START（顯示階段的共用規則。來源是 stage_display_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
+/* 顯示階段（v807 起的新流程）：履歷評估／面談／任用簽核／Offer／待報到／已雇用，跟職缺詳情頁同一套規則
+   面談＝只算面談本身（HR 面談完等主管決定＝「待任用決定」也算面談）；任用簽核＝HR 給範圍 → 核定金額 → 高層簽核 → HR 電訪；
+   Offer＝Offer 已發送、人選已回覆（申請改報到日）
+   v1100b（11/19）：以前只有總覽、報表中心、Recruiter管理、職缺列表、人才庫、簽核收件匣 6 頁各貼一份，其他頁記的狀態字就不一樣；收成這一份。
+   v807Di／v807Sub／v807Text／v807HdPending 每一頁都有；v807ApplyWrappers() 只在需要改人數表、狀態文字的 6 頁呼叫 */
+function v807J(k){ try{ return JSON.parse(localStorage.getItem(k) || "[]") || []; }catch(e){ return []; } }
+function v807HdPending(c){
+  if(!c || c.stage !== 2) return false;
+  if(v807J("demo_hire_decision_tasks").some(t=>t && t.candidateId===c.id)) return true;
+  try{ const hr = c.hrInterview && c.hrInterview.record && c.hrInterview.record.status === "submitted"; if(!hr) return false; return typeof currentInterviewPhase === "function" ? !!currentInterviewPhase(c).hr : true; }catch(e){ return false; }
+}
+function v807Di(c){
+  if(!c) return 0;
+  const st = Number(c.stage) || 0;
+  if(st === 0) return 0;
+  // v1000（11/13，Tim 337-2）：HR 面談完、等主管決定任用的人算「面談」（待任用決定）；按下〔任用〕送出才進任用簽核
+  if(st <= 3) return 1;
+  if(st === 4) return (c.postOfferStatus === "offer_sent" || c.postOfferStatus === "postpone_requested") ? 3 : 2;
+  if(st === 5) return 4;
+  return 5;
+}
+/* v1133（11/24，Tim）：核薪獨立在任用簽核前面——核薪＝HR 給範圍 → 核定金額 → HR 電訪人選；任用簽核＝簽核中（核定金額的主管往上）→ HR 電訪
+   v807Di 的編號不變（2＝核薪＋任用簽核），用 v1133Comp 分前後兩段 */
+function v1133Comp(c){
+  if(!c || Number(c.stage) !== 4) return false;
+  const s = c.salaryFlow || {};
+  if(c.postOfferStatus || s.v807Counter || s.status === "done") return false;
+  return true;
+}
+function v807Sub(c){
+  if(c.stage === 2) return "任用決定";
+  const s = c.salaryFlow || {}, po = c.postOfferStatus;
+  if(po === "awaiting_hr_offer" || s.v807Counter) return "HR 電訪";
+  if(po === "approving" || s.status === "done") return "簽核中";
+  if(!c.salaryFlow) return "核定金額";
+  if(s.status === "awaiting_hr_range") return "HR 給範圍";
+  if(s.status === "awaiting_manager") return "核定金額";
+  if(s.status === "awaiting_hr_confirm") return "HR 電訪人選";
+  return "任用決定";
+}
+function v807Text(c){
+  const d = v807Di(c);
+  if(d === 1 && v807HdPending(c)) return "待任用決定";   // v1000
+  if(d === 2) return `${v1133Comp(c) ? "核薪" : "任用簽核"}・${v807Sub(c)}`;
+  if(d === 3) return c.postOfferStatus === "postpone_requested" ? "人選已回覆（申請改報到日）" : "Offer 已發送";
+  return null;
+}
+function v807ApplyWrappers(){
+  const di = v807Di;
+  // 人數
+  if(typeof liveFunnelCountsForReq === "function"){
+    const _l = liveFunnelCountsForReq;
+    liveFunnelCountsForReq = function(reqNo){
+      const r = _l.apply(this, arguments);
+      try{
+        const all = typeof loadCandidatesForSearch === "function" ? loadCandidatesForSearch() : v807J("demo_candidates");
+        const cs = (all || []).filter(c=>c && c.reqNo===reqNo && c.status==="active");
+        const n = k => cs.filter(c=>v807Di(c)===k).length;
+        if(r){ r.interview = n(1); if("scheduling" in r) r.scheduling = r.interview; r.comp = cs.filter(c=>v807Di(c)===2 && v1133Comp(c)).length; r.sign = cs.filter(c=>v807Di(c)===2 && !v1133Comp(c)).length; r.offer = n(3); }   // v1133：核薪、任用簽核分開算
+      }catch(e){}
+      return r;
+    };
+    window.liveFunnelCountsForReq = liveFunnelCountsForReq;
+  }
+  try{
+    if(typeof METRIC_STAGE_FILTER !== "undefined"){
+      METRIC_STAGE_FILTER.interview = c => c.status==="active" && v807Di(c) === 1;
+      if(METRIC_STAGE_FILTER.scheduling) METRIC_STAGE_FILTER.scheduling = METRIC_STAGE_FILTER.interview;
+      METRIC_STAGE_FILTER.comp = c => c.status==="active" && v807Di(c) === 2 && v1133Comp(c);
+      METRIC_STAGE_FILTER.sign = c => c.status==="active" && v807Di(c) === 2 && !v1133Comp(c);   // v1133
+      METRIC_STAGE_FILTER.offer = c => c.status==="active" && v807Di(c) === 3;
+    }
+  }catch(e){}
+  // 狀態文字
+  ["candStageText","liveStageText","recStageText"].forEach(fn=>{
+    if(typeof window[fn] !== "function") return;
+    const _f = window[fn];
+    window[fn] = function(c){ try{ if(c && (!c.status || c.status === "active")){ const t = v807Text(c); if(t) return fn === "recStageText" ? t.replace(/^任用簽核・.*/, "任用簽核中").replace(/^核薪・.*/, "核薪中") : t; } }catch(e){} return _f.apply(this, arguments); };
+    try{ eval(`${fn} = window.${fn}`); }catch(e){}
+  });
+  // 遺珠／婉拒原因的分組（outcomeStageKeyOf）不動：原因清單照原本的階段分組
+  if(typeof v4DisplayStage === "function"){ v4DisplayStage = function(c){ return v807Di(c); }; window.v4DisplayStage = v4DisplayStage; }
+  ["V4_DISPLAY_STAGES","V6_DISPLAY"].forEach(n=>{ try{ const a = eval(n); if(Array.isArray(a) && a[2] === "核薪") a[2] = "任用簽核"; }catch(e){} });
+  // 畫面上寫死的「核薪」欄名、卡片名
+  function relabel(){
+    try{
+      document.querySelectorAll("th, #kpiCard-comp .lbl").forEach(el=>{
+        el.childNodes.forEach(n=>{ if(false && n.nodeType === 3 && n.nodeValue.trim() === "核薪") n.nodeValue = n.nodeValue.replace("核薪", "任用簽核"); });   // v1133：核薪獨立一欄，不再改名
+      });
+    }catch(e){}
+  }
+  relabel();
+  try{ new MutationObserver(()=>relabel()).observe(document.body, { childList:true, subtree:true }); }catch(e){}
+  try{ if(typeof refreshOnRefocus === "function") refreshOnRefocus(); else if(typeof renderInbox === "function") renderInbox(); else if(typeof render === "function") render(); }catch(e){ console.warn("v807c", e); }
+}
+/* STLIB:END */
+/* RLLIB:START（不錄取／婉拒原因庫的共用規則。來源是 reason_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
+/* 不錄取（遺珠）／候選人婉拒的原因庫：預設值、讀取（含舊資料搬移）、分類名稱、某一關可以選的原因。
+   原因存在 demo_reason_lib，後臺管理「基礎資料 → 遺珠與婉拒原因」維護；「可再聯繫」「人才庫不考慮」也在這裡。
+   v1100（11/19）：以前 9 頁各存一份、內容已經不一樣（錄用通知書還是舊的原因名稱、「可再聯繫」只有兩頁認得），收成這一份 */
+const RL_STAGES = ["screen","interview","salary","offer","onboard","rec","skip"];
+const RL_STAGE_LABEL = { screen:"履歷評估", interview:"面談", salary:"任用簽核", offer:"Offer", onboard:"待報到", rec:"人才庫推薦", skip:"人才庫不考慮" };
+// AH620（10/15，Tim 125）：人才庫推薦「不通過」也用遺珠原因庫，多一個適用關卡「人才庫推薦」（只有遺珠原因有，婉拒原因沒有）。
+// 原因庫裡還沒有任何一個勾「人才庫推薦」＝還沒設定過，先用這幾個預設
+const RL_REC_DEFAULT = ["exp_mismatch","edu_mismatch","over_qualified","language","license","motivation","location","better_fit","req_cancelled"];
+// v249：「人才庫不考慮」這一關預設的原因（對應原本固定的：年資不夠、太資深職級對不上、專業領域不對、地點或通勤、薪資期望可能對不上、之前評估不理想）
+const RL_SKIP_DEFAULT = ["over_qualified","exp_mismatch","location","salary_gap","past_eval"];
+function rlStagesOf(kind){ return kind === "decline" ? RL_STAGES.filter(s => s !== "rec" && s !== "skip") : RL_STAGES; }
+const RL_CATS = {
+  miss:[ {id:"qual",label:"資格條件"}, {id:"ability",label:"能力與表現"}, {id:"fit",label:"適配與態度"}, {id:"check",label:"查核與合規"}, {id:"company",label:"公司端因素"} ],
+  decline:[ {id:"offer",label:"其他工作機會"}, {id:"pay",label:"待遇與條件"}, {id:"job",label:"工作內容與環境"}, {id:"personal",label:"個人因素"}, {id:"process",label:"流程與聯繫"} ]
+};
+const DEFAULT_REASON_LIB = {
+  miss:[
+    { id:"exp_mismatch",     label:"工作經歷與職缺需求不符", cat:"qual",    stages:["screen","interview"] },
+    { id:"edu_mismatch",     label:"學歷／科系不符",         cat:"qual",    stages:["screen"] },
+    { id:"years_short",      label:"相關年資不足",           cat:"qual",    stages:[], active:false },   // v279（Tim）：職缺不比年資了，這個原因停用；舊紀錄照樣顯示名稱
+    { id:"over_qualified",   label:"資歷高於職缺需求",     cat:"qual",    stages:["screen","interview"] },
+    { id:"language",         label:"語言能力未達要求",       cat:"qual",    stages:["screen","interview"] },
+    { id:"license",          label:"必要證照或資格不符",     cat:"qual",    stages:["screen","interview"] },
+    { id:"skill_gap",        label:"專業能力未達要求",       cat:"ability", stages:["interview"] },
+    { id:"depth_gap",        label:"實務經驗深度不足",       cat:"ability", stages:["interview"] },
+    { id:"problem_solving",  label:"問題解決／邏輯思考",     cat:"ability", stages:["interview"] },
+    { id:"communication",    label:"溝通表達",               cat:"ability", stages:["interview"] },
+    { id:"test_fail",        label:"測驗成績未達標準",       cat:"ability", stages:["interview"] },
+    { id:"culture_fit",      label:"團隊／文化適配度",       cat:"fit",     stages:["interview"] },
+    { id:"motivation",       label:"工作動機或穩定度疑慮",   cat:"fit",     stages:["screen","interview"] },
+    { id:"location",         label:"工作地點／通勤考量",     cat:"fit",     stages:["screen","interview"] },
+    { id:"noshow",           label:"面談未出席",             cat:"fit",     stages:["interview"], auto:true },
+    { id:"refcheck_bad",     label:"推薦人查核結果不佳",     cat:"check",   stages:["salary","offer"] },
+    { id:"verify_fail",      label:"學經歷查證不符",         cat:"check",   stages:["salary","offer","onboard"] },
+    { id:"onboard_doc_fail", label:"報到文件或體檢不符",     cat:"check",   stages:["onboard"] },
+    { id:"better_fit",       label:"已有更合適的人選",       cat:"company", stages:["screen","interview","salary"] },
+    { id:"req_filled",       label:"職缺名額已補滿",         cat:"company", stages:["screen","interview","salary","offer"] },   // v1003（11/13，Tim 337-4）
+    { id:"salary_gap",       label:"應徵者期望待遇超出預算", cat:"company", stages:["screen","interview","salary"] },
+    { id:"grade_mismatch",   label:"職等無法對應",           cat:"company", stages:["salary"] },
+    { id:"approval_rejected",label:"新人任用簽核未通過",     cat:"company", stages:["offer"] },
+    { id:"req_cancelled",    label:"職缺取消或凍結",         cat:"company", stages:["screen","interview","salary","offer","onboard"] },
+    { id:"backfill_stayed",  label:"遞補對象最後沒有離職",   cat:"company", stages:["offer","onboard"], auto:true }
+  ],
+  decline:[
+    { id:"other_offer",      label:"已接受其他工作",       candLabel:"我已經接受其他工作機會",     cat:"offer",    stages:["screen","interview","salary","offer","onboard"] },
+    { id:"counter_offer",    label:"現職公司慰留或加薪",   candLabel:"我決定留在現在的公司",       cat:"offer",    stages:["salary","offer","onboard"] },
+    { id:"pay_low",          label:"待遇不如預期",         candLabel:"待遇跟我的期望有落差",       cat:"pay",      stages:["salary","offer","onboard"] },
+    { id:"title_low",        label:"職等或職稱不如預期",   candLabel:"職稱或職級跟我的期望有落差", cat:"pay",      stages:["salary","offer"] },
+    { id:"benefit",          label:"福利或工時不如預期",   candLabel:"福利或工時不太適合我",       cat:"pay",      stages:["interview","salary","offer"] },
+    { id:"content_mismatch", label:"職務內容與期待不符",   candLabel:"工作內容跟我想的不太一樣",   cat:"job",      stages:["interview","offer"] },
+    { id:"commute",          label:"工作地點／通勤",       candLabel:"工作地點或通勤不方便",       cat:"job",      stages:["screen","interview","salary","offer","onboard"] },
+    { id:"shift",            label:"上班時段或輪班",       candLabel:"上班時段或輪班無法配合",     cat:"job",      stages:["interview","salary","offer"] },
+    { id:"growth",           label:"對發展空間有疑慮",     candLabel:"想再想想這份工作的發展",     cat:"job",      stages:["interview","offer"] },
+    { id:"impression",       label:"對主管或團隊的印象",   candLabel:"對這份工作的整體感受",       cat:"job",      stages:["interview"] },
+    { id:"family",           label:"家庭或個人因素",       candLabel:"家庭或個人因素",             cat:"personal", stages:["screen","interview","salary","offer","onboard"] },
+    { id:"health",           label:"健康因素",             candLabel:"健康因素",                   cat:"personal", stages:["screen","interview","salary","offer","onboard"] },
+    { id:"timing",           label:"時間無法配合（面談時間或報到日）", candLabel:"時間無法配合", cat:"personal", stages:["interview","onboard"] },
+    { id:"too_slow",         label:"招募流程太久",         candLabel:"等待的時間太長",             cat:"process",  stages:["interview","salary","offer"] },
+    { id:"unreachable",      label:"聯絡不上",             candLabel:"",                           cat:"process",  stages:["screen","interview","salary","offer","onboard"], hrOnly:true }
+  ]
+};
+function rlClone(x){ return JSON.parse(JSON.stringify(x)); }
+function rlEsc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])); }
+// 後臺存回來的清單一律先檢查一遍：缺名稱、重複代碼、不認得的分類／關卡都濾掉，壞資料不會讓頁面掛掉
+function rlSanitize(kind, list){
+  if(!Array.isArray(list)) return null;
+  const cats = RL_CATS[kind].map(c => c.id);
+  const seen = {}, out = [];
+  list.forEach(x => {
+    if(!x || typeof x !== "object") return;
+    const id = String(x.id || "").trim(), label = String(x.label || "").trim();
+    if(!id || !label || id === "other" || seen[id]) return;
+    seen[id] = 1;
+    const item = { id, label, cat: cats.includes(x.cat) ? x.cat : "custom",
+      stages: Array.isArray(x.stages) ? RL_STAGES.filter(s => x.stages.includes(s)) : [], active: x.active !== false };
+    if(kind === "decline"){ item.candLabel = String(x.candLabel || "").trim(); item.hrOnly = !!x.hrOnly; }
+    if(x.auto) item.auto = true;
+    // 10/13（Tim）：「可再聯繫」由 admin 逐一設定；沒設定過的預設＝遺珠的公司端因素可以、其他不行（跟人才庫同一套規則）
+    item.recontact = typeof x.recontact === "boolean" ? x.recontact : (kind === "miss" && item.cat === "company");
+    out.push(item);
+  });
+  return out;
+}
+function rlDefaults(kind){ return rlClone(DEFAULT_REASON_LIB[kind]).map(x => Object.assign({ active:true, recontact: kind === "miss" && x.cat === "company" }, x)); }
+// 舊版兩組 → 新版一庫（只在 demo_reason_lib 還沒存過時才做；存過一次之後以新版為準）
+function rlMigrateOld(lib){
+  let old = null;
+  try{ old = JSON.parse(localStorage.getItem("demo_miss_reasons") || "null"); }catch(e){}
+  if(!old || typeof old !== "object") return;
+  const groupStages = { screening:["screen"], interview:["interview","salary","offer","onboard"] };
+  ["screening","interview"].forEach(g => {
+    if(!Array.isArray(old[g])) return;
+    old[g].forEach(o => {
+      if(!o || typeof o !== "object") return;
+      const id = String(o.id || "").trim(), label = String(o.label || "").trim();
+      if(!id || id === "other" || !label) return;
+      const hit = lib.miss.find(x => x.id === id);
+      if(hit && hit._mig){
+        // 同一個自訂原因兩組都有：關卡合併（獨立QA抓到：原本第二組會被當成預設原因處理，面談那幾關不見了）
+        if(o.active !== false) hit.stages = RL_STAGES.filter(s => hit.stages.includes(s) || groupStages[g].includes(s));
+      } else if(hit){
+        hit.label = label;
+        if(o.active === false) hit.stages = hit.stages.filter(s => !groupStages[g].includes(s));
+      } else {
+        lib.miss.push({ id, label, cat:"custom", stages: o.active === false ? [] : groupStages[g].slice(), active:true, _mig:true });
+      }
+    });
+  });
+  lib.miss.forEach(x => { delete x._mig; });
+}
+function rlLoad(){
+  let saved = null;
+  try{ saved = JSON.parse(localStorage.getItem("demo_reason_lib") || "null"); }catch(e){}
+  if(saved && typeof saved !== "object") saved = null;
+  const lib = {};
+  ["miss","decline"].forEach(k => {
+    const s = saved ? rlSanitize(k, saved[k]) : null;
+    lib[k] = (s && s.length) ? s : rlDefaults(k);
+  });
+  if(!saved) rlMigrateOld(lib);
+  if(!lib.miss.some(x => x && x.id === "req_filled")){ const d = rlDefaults("miss").find(x => x.id === "req_filled"); if(d) lib.miss.push(d); }   // v1003：後臺存過的原因表補上「職缺名額已補滿」
+  if(!lib.miss.some(x => x.stages.includes("rec"))) lib.miss.forEach(x => { if(RL_REC_DEFAULT.includes(x.id)) x.stages = x.stages.concat(["rec"]); });   // AH620
+  // v249（10/24，Tim：不考慮的原因也要後臺可以設定）：遺珠原因庫多一個適用關卡「人才庫不考慮」；還沒有任何一個勾這一關＝還沒設定過，先用原本那幾個
+  if(!lib.miss.some(x => x.stages.includes("skip"))){
+    if(!lib.miss.some(x => x.id === "past_eval")) lib.miss.push({ id:"past_eval", label:"之前評估不理想", cat:"fit", stages:[], active:true, recontact:false });
+    lib.miss.forEach(x => { if(RL_SKIP_DEFAULT.includes(x.id)) x.stages = x.stages.concat(["skip"]); });
+  }
+  lib.miss.forEach(x => { if(x.id === "years_short"){ x.stages = []; x.active = false; } });
+  lib.miss.forEach(x => { if(x.id === "over_qualified" && x.label === "年資或職級高於職缺") x.label = "資歷高於職缺需求"; });   // v280（Tim）：改名；後臺沒自己改過名稱的一起換   // v279：不比年資，後臺存過的也一律停用
+  return lib;
+}
+function rlCatLabel(kind, cat){
+  const hit = (RL_CATS[kind === "decline" ? "decline" : "miss"] || []).find(c => c.id === cat);
+  return hit ? hit.label : (cat === "custom" ? "自訂" : "");
+}
+// 某一關可以選的原因：啟用中＋適用這一關，照分類排好，「其他」一定在、一定最後。
+// candidate:true＝應徵者自己看的版本：只給應徵者選得到的原因，名稱換成應徵者看到的說法
+function reasonsFor(kind, stageKey, opts){
+  opts = opts || {};
+  const k = kind === "decline" ? "decline" : "miss";
+  const st = RL_STAGES.includes(stageKey) ? stageKey : null;
+  let list = rlLoad()[k].filter(x => x.active !== false && (!st || x.stages.includes(st)));
+  // 2026-10-09（Tim）：系統自動記的原因（面談未出席、遞補對象最後沒有離職）只從各自的流程記，手動選單選不到——
+  // 不然主管可以替沒被標未出席的人選「面談未出席」，爽約率跟原因就對不起來。報表要列全部時傳 includeAuto
+  if(!opts.includeAuto) list = list.filter(x => !x.auto);
+  if(opts.candidate) list = list.filter(x => !x.hrOnly);
+  const order = RL_CATS[k].map(c => c.id).concat(["custom"]);
+  list = list.map((x, i) => Object.assign({}, x, { shown: (opts.candidate && x.candLabel) ? x.candLabel : x.label, _i:i }))
+    .sort((a, b) => (order.indexOf(a.cat) - order.indexOf(b.cat)) || (a._i - b._i));
+  list.push({ id:"other", label:"其他", shown:"其他", cat:"", stages: RL_STAGES.slice() });
+  return list;
+}
+// 原因代碼 → 現在的名稱（停用的也查得到；系統自動記錄的原因也用後臺改過的名稱）
+function rlLabelById(kind, id, fallback){
+  if(id === "other") return "其他";
+  const hit = rlLoad()[kind === "decline" ? "decline" : "miss"].find(x => x.id === id);
+  return hit ? hit.label : fallback;
+}
+function rlCatOf(kind, id){
+  const hit = rlLoad()[kind === "decline" ? "decline" : "miss"].find(x => x.id === id);
+  return hit ? hit.cat : "";
+}
+// 結案（遺珠、婉拒）當下記下「當時的細節狀態」：9 頁同一套，履歷評估那一格跟總覽一樣用「待審閱／保留待決」（v1100：以前應徵者看的 3 頁還寫「初審中未評分」）
+function rlSubStateLite(c){
+  if(!c) return "";
+  // v1100b：任用簽核之後照新流程寫（跟總覽、報表中心等同一套顯示階段，見 stage_display_lib.js）
+  try{ if(typeof v807Di === "function"){ const d = v807Di(c); if(d === 1 && v807HdPending(c)) return "待任用決定"; if(d === 2) return v807Sub(c); if(d === 3) return c.postOfferStatus === "postpone_requested" ? "人選已回覆" : "Offer 已發送"; } }catch(e){}
+  const st = Number(c.stage) || 0;
+  if(st === 0){ const i = rvState(c); return i ? i.label : "待審閱"; }   // v168
+  if(st === 1 || st === 3) return "安排中";
+  if(st === 2){
+    if(c.hrInterview) return (c.hrInterview.record && c.hrInterview.record.status === "submitted") ? "待決定是否任用" : "HR面談中";
+    const iv = c[ivRoundKey(latestIvRound(c))] || c.interview;
+    if(!iv || !iv.confirmedSlot) return "安排中";
+    if(iv.noShow) return "候選人未出席";
+    return "已排定待面談";
+  }
+  if(st === 4){
+    const p = c.postOfferStatus;
+    if(p === "approving") return "任用簽核中";
+    if(p === "awaiting_hr_offer") return "等HR電話確認後發送Offer";
+    if(p === "offer_sent") return "Offer已發送";
+    if(p === "postpone_requested") return "候選人申請延期";
+    const s = c.salaryFlow;
+    if(!s || !s.status) return "核薪流程準備中";
+    if(s.status === "awaiting_hr_range") return "待HR薪資範圍";
+    if(s.status === "awaiting_manager") return "待主管核薪";
+    if(s.status === "done") return "核薪已確認";
+    return "核薪進行中";
+  }
+  if(st === 5) return "等待到職";
+  return "";
+}
+/* RLLIB:END */
+// 後臺存回來的清單一律先檢查一遍：缺名稱、重複代碼、不認得的分類／關卡都濾掉，壞資料不會讓頁面掛掉
+// 舊版兩組 → 新版一庫（只在 demo_reason_lib 還沒存過時才做；存過一次之後以新版為準）
+// 某一關可以選的原因：啟用中＋適用這一關，照分類排好，「其他」一定在、一定最後。
+// candidate:true＝應徵者自己看的版本：只給應徵者選得到的原因，名稱換成應徵者看到的說法
+// 原因代碼 → 現在的名稱（停用的也查得到；系統自動記錄的原因也用後臺改過的名稱）
+// 候選人現在在哪一個顯示階段（跟總覽／職缺詳情頁的六階段同一套對照：c.stage 4 有 Offer 子狀態＝Offer，否則＝核薪）
+function outcomeStageKeyOf(c){
+  if(!c) return "screen";
+  const st = Number(c.stage) || 0;
+  if(st <= 0) return "screen";
+  if(st <= 3) return "interview";
+  if(st === 4) return c.postOfferStatus ? "offer" : "salary";
+  return "onboard";
+}
+// 細節狀態：有職缺詳情頁那一套完整判斷（displaySubStateOf）就用它；別的頁面用同樣規則的精簡版
+function outcomeSubStateOf(c){
+  try{ if(typeof displaySubStateOf === "function"){ const v = displaySubStateOf(c); if(v) return v; } }catch(e){}
+  return rlSubStateLite(c);
+}
+function outcomeSnapshot(c, subState){
+  const k = outcomeStageKeyOf(c);
+  return { stageKey:k, stageLabel: RL_STAGE_LABEL[k], subState: subState || outcomeSubStateOf(c) };
+}
+// 把勾選結果組成一句話（舊的顯示位置都是讀這一句）
+function missReasonText(labels, extra){
+  const main = (labels || []).filter(l => l !== "其他").join("、");
+  const ex = String(extra || "").trim();
+  if(main && ex) return `${main}；${ex}`;
+  return main || ex;
+}
+// 把原因、當下的階段／細節狀態記到決定紀錄最後一筆＋候選人身上（pushDecision 之後呼叫）。
+// c.endReason＝這個人「為什麼結束、在哪一關結束」的唯一一份，人才庫跟報表都讀這一份
+function attachOutcomeReasons(c, r){
+  if(!c || !r) return;
+  const log = Array.isArray(c.decisionLog) ? c.decisionLog : [];
+  const last = log[log.length - 1];
+  const kind = r.kind === "decline" ? "decline" : "miss";
+  const codes = (r.codes || []).slice();
+  const info = { reasonKind: kind, reasonCodes: codes, reasonLabels: (r.labels || []).slice(),
+    reasonCats: r.cats ? r.cats.slice() : codes.map(id => rlCatOf(kind, id)), reasonExtra: r.extra || "" };
+  if(r.stageKey){ info.stageKey = r.stageKey; info.stageLabel = RL_STAGE_LABEL[r.stageKey] || ""; }
+  if(r.subState) info.subState = r.subState;
+  if(last) Object.assign(last, info);
+  if(kind === "miss"){ c.missReasons = info.reasonLabels.slice(); c.missReasonCodes = codes.slice(); }
+  else { c.declineReasons = info.reasonLabels.slice(); c.declineReasonCodes = codes.slice(); }
+  const stageKey = info.stageKey || (last && last.stageKey) || outcomeStageKeyOf(c);
+  c.endReason = Object.assign({}, info, { stageKey, stageLabel: RL_STAGE_LABEL[stageKey] || "",
+    subState: info.subState || (last && last.subState) || "", at: (last && last.at) || new Date().toISOString(),
+    byCandidate: !!(last && last.byCandidate) });
+}
+function attachMissReasons(c, r){ if(r) attachOutcomeReasons(c, Object.assign({ kind:"miss" }, r)); }
+// 系統自動記的原因（面談未出席、遞補對象沒離職）——不用人選，但一樣寫進同一套欄位
+function autoOutcomeReason(c, kind, id, fallbackLabel, extra){
+  const label = rlLabelById(kind, id, fallbackLabel);
+  return { kind, codes:[id], labels:[label], extra: extra || "", text: missReasonText([label], extra),
+    stageKey: outcomeStageKeyOf(c), subState: outcomeSubStateOf(c) };
+}
+// ---------- 勾選畫面（後台的視窗、應徵者端頁面裡的內嵌選項共用同一套）----------
+function rlEnsureStyles(){
+  if(document.getElementById("rlStyles")) return;
+  const st = document.createElement("style");
+  st.id = "rlStyles";
+  st.textContent = `
+  .mr-ov{position:fixed; inset:0; background:rgba(20,26,20,.5); display:none; align-items:center; justify-content:center; z-index:295;}
+  .mr-box{background:#fff; border-radius:14px; width:620px; max-width:94vw; max-height:calc(88vh / var(--pz, 1.15)); display:flex; flex-direction:column; box-shadow:0 20px 56px rgba(28,25,23,.26); border:1px solid var(--border,#E7E1D9);}
+  .mr-head{padding:20px 24px 14px; border-bottom:1px solid var(--border,#E7E1D9);}
+  .mr-title{font-weight:700; font-size:17px; color:var(--navy,#1C1917);}
+  .mr-sub{font-size:13px; color:var(--text-muted,#57534E); margin-top:6px; line-height:1.65; white-space:pre-line;}
+  .mr-where{display:inline-block; margin-top:8px; font-size:12px; padding:3px 10px; border-radius:999px; background:rgba(58,95,138,.10); color:#3A5F8A; font-weight:600;}
+  .mr-body{padding:18px 24px 8px; overflow-y:auto;}
+  .mr-k{font-size:14px; font-weight:700; color:var(--navy,#1C1917); margin-bottom:12px;}
+  .mr-cat{margin-bottom:14px;}
+  .mr-catname{font-size:12px; font-weight:700; color:var(--text-muted,#78716C); margin:0 0 8px; letter-spacing:.03em;}
+  .mr-opts{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;}
+  .mr-opt{position:relative; display:flex; align-items:center; gap:10px; min-height:44px; box-sizing:border-box; padding:10px 14px; border:1px solid var(--border,#E7E1D9); border-radius:10px; background:#fff; color:var(--text,#1C1917); font-size:14px; line-height:1.4; cursor:pointer; user-select:none; transition:border-color .12s, background-color .12s;}
+  .mr-opt:hover{border-color:#DDBFA8; background:#FFFBF7;}
+  .mr-opt input{position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none;}
+  .mr-ck{flex:0 0 18px; width:18px; height:18px; box-sizing:border-box; border:1.5px solid #C9BFB5; border-radius:5px; background:#fff; display:inline-flex; align-items:center; justify-content:center; transition:background-color .12s, border-color .12s;}
+  .mr-opt.on{border-color:#C9662A; background:#FBF0E7; color:#7A3A12; font-weight:600;}
+  .mr-opt.on .mr-ck{background:#C9662A; border-color:#C9662A;}
+  .mr-opt.on .mr-ck::after{content:""; width:5px; height:9px; border:solid #fff; border-width:0 2px 2px 0; transform:translateY(-1px) rotate(45deg);}
+  .mr-opt:has(input:focus-visible){outline:2px solid rgba(201,102,42,.45); outline-offset:1px;}
+  .mr-extrak{font-size:14px; font-weight:700; color:var(--navy,#1C1917); margin:18px 0 8px;}
+  .mr-extra{width:100%; box-sizing:border-box; min-height:64px; border:1px solid var(--border,#E7E1D9); border-radius:10px; padding:10px 12px; font-family:inherit; font-size:14px; line-height:1.5; resize:vertical; background:#fff;}
+  .mr-extra:focus{outline:none; border-color:#C9662A; box-shadow:0 0 0 3px rgba(201,102,42,.15);}
+  .mr-err{color:#B23B3B; font-size:12.5px; margin-top:6px; min-height:16px;}
+  .mr-foot{padding:14px 24px 18px; display:flex; justify-content:flex-end; gap:10px; border-top:1px solid var(--border,#E7E1D9);}
+  .mr-btn{font-size:14px; font-weight:700; padding:10px 20px; border-radius:10px; cursor:pointer; border:1px solid var(--border,#E7E1D9); background:#fff; color:var(--text,#1C1917); font-family:inherit;}
+  .mr-btn.primary{background:#B23B3B; border-color:#B23B3B; color:#fff;}
+  .mr-btn.primary.decline{background:#C9662A; border-color:#C9662A;}
+  @media (max-width:560px){ .mr-opts{grid-template-columns:1fr;} .mr-head,.mr-body,.mr-foot{padding-left:16px; padding-right:16px;} .mr-opt{font-size:13.5px; min-height:40px; padding:8px 12px;} }`;
+  document.head.appendChild(st);
+  document.addEventListener("change", e => {
+    const inp = e.target;
+    if(!inp || !inp.closest || !inp.closest(".mr-opt")) return;
+    inp.closest(".mr-opt").classList.toggle("on", inp.checked);
+    const box = inp.closest("[data-rl-box]");
+    if(!box) return;
+    const other = box.querySelector('input[value="other"]');
+    const lbl = box.querySelector(".mr-extrak");
+    if(lbl) lbl.textContent = (other && other.checked) ? "補充說明（勾了「其他」請寫一下是什麼原因）" : "補充說明（選填）";
+    const err = box.querySelector(".mr-err"); if(err) err.textContent = "";
+  });
+}
+// 選項本體（分類小標＋一顆顆可勾的原因）＋補充說明＋錯誤訊息。prefix 讓同一頁可以放多組
+function rlChipsHtml(prefix, kind, stageKey, opts){
+  opts = opts || {};
+  rlEnsureStyles();
+  const pre = Array.isArray(opts.preselect) ? opts.preselect : [];
+  const list = reasonsFor(kind, stageKey, { candidate: !!opts.candidate });
+  const groups = [];
+  list.forEach(x => {
+    const name = x.id === "other" ? "" : rlCatLabel(kind, x.cat);
+    let g = groups.find(gg => gg.name === name && gg.other === (x.id === "other"));
+    if(!g){ g = { name, other: x.id === "other", items:[] }; groups.push(g); }
+    g.items.push(x);
+  });
+  // 2026-10-09（Tim：原因選項太醜）：改成兩欄等寬的選項格，自己畫的勾選框，選到整格變色
+  const chip = x => `<label class="mr-opt${pre.includes(x.id) ? " on" : ""}"><input type="checkbox" value="${rlEsc(x.id)}" data-label="${rlEsc(x.label)}" data-cat="${rlEsc(x.cat || "")}"${pre.includes(x.id) ? " checked" : ""}><span class="mr-ck" aria-hidden="true"></span><span class="mr-tx">${rlEsc(x.shown)}</span></label>`;
+  const showCats = !opts.candidate;   // 應徵者看的版本不分類，只列原因
+  const body = showCats
+    ? groups.map(g => `<div class="mr-cat">${g.name ? `<div class="mr-catname">${rlEsc(g.name)}</div>` : (g.other ? `<div class="mr-catname">都不是</div>` : "")}<div class="mr-opts">${g.items.map(chip).join("")}</div></div>`).join("")
+    : `<div class="mr-cat"><div class="mr-opts">${list.map(chip).join("")}</div></div>`;
+  return `<div data-rl-box="${rlEsc(prefix)}" data-rl-kind="${kind === "decline" ? "decline" : "miss"}" data-rl-stage="${rlEsc(stageKey || "")}">
+    <div class="mr-k">${rlEsc(opts.question || (kind === "decline" ? "婉拒原因（必選，可以勾多個）" : "遺珠原因（必選，可以勾多個）"))}</div>
+    <div id="${rlEsc(prefix)}Opts">${body}</div>
+    <div class="mr-extrak">補充說明（選填）</div>
+    <textarea class="mr-extra" id="${rlEsc(prefix)}Extra" placeholder="${rlEsc(opts.placeholder || "想多交代的細節寫在這裡")}">${rlEsc(opts.prefill || "")}</textarea>
+    <div class="mr-err" id="${rlEsc(prefix)}Err" role="alert"></div>
+  </div>`;
+}
+// 讀出勾選結果；沒勾、或勾了其他沒寫補充 → 回傳 null 並把錯誤訊息顯示在選項下面
+function rlCollect(prefix, extraFields){
+  const box = document.querySelector(`[data-rl-box="${prefix}"]`);
+  if(!box) return null;
+  const kind = box.getAttribute("data-rl-kind") === "decline" ? "decline" : "miss";
+  const picked = [...box.querySelectorAll(".mr-opt input:checked")];
+  const extra = ((box.querySelector(".mr-extra") || {}).value || "").trim();
+  const err = box.querySelector(".mr-err");
+  if(!picked.length){ if(err) err.textContent = "請至少勾一個原因"; return null; }
+  const codes = picked.map(i => i.value), labels = picked.map(i => i.getAttribute("data-label"));
+  if(codes.includes("other") && !extra){ if(err) err.textContent = "勾了「其他」，請在補充說明寫一下是什麼原因"; return null; }
+  const cats = picked.map(i => i.getAttribute("data-cat") || "");
+  const shownLabels = picked.map(i => (i.parentNode.textContent || "").trim());
+  return Object.assign({ kind, codes, labels, cats, shownLabels, extra, text: missReasonText(labels, extra),
+    group: (box.getAttribute("data-rl-stage") === "screen") ? "screening" : "interview" }, extraFields || {});
+}
+let _mrOnConfirm = null, _mrCtx = null, _mrReturnFocus = null;
+function ensureMissReasonModal(){
+  rlEnsureStyles();
+  if(document.getElementById("missReasonOverlay")) return;
+  const ov = document.createElement("div");
+  ov.className = "mr-ov"; ov.id = "missReasonOverlay";
+  ov.innerHTML = `<div class="mr-box" role="dialog" aria-modal="true" aria-labelledby="missReasonTitle">
+      <div class="mr-head"><div class="mr-title" id="missReasonTitle">標記為遺珠</div><div class="mr-sub" id="missReasonSub"></div><div class="mr-where" id="missReasonWhere"></div></div>
+      <div class="mr-body" id="missReasonBody"></div>
+      <div class="mr-foot">
+        <button class="mr-btn primary" id="missReasonOk">確認標記遺珠</button>
+        <button class="mr-btn" id="missReasonCancel">取消</button>
+      </div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener("click", e => { if(e.target === ov) closeMissReasonModal(); });
+  document.getElementById("missReasonCancel").onclick = closeMissReasonModal;
+  document.getElementById("missReasonOk").onclick = confirmMissReasonModal;
+  document.addEventListener("keydown", e => {
+    if(ov.style.display !== "flex") return;
+    if(e.key === "Escape"){ e.stopPropagation(); e.preventDefault(); closeMissReasonModal(); return; }
+    // 視窗開著時 Tab 只在視窗裡面轉
+    if(e.key === "Tab"){
+      const items = [...ov.querySelectorAll("input, textarea, button")];
+      if(!items.length) return;
+      const first = items[0], last = items[items.length - 1], cur = document.activeElement;
+      if(!ov.contains(cur)){ e.preventDefault(); first.focus(); return; }
+      if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+    }
+  }, true);
+}
+// opts：kind（"miss" 遺珠／"decline" 婉拒）、c（候選人：用來算現在在哪一關、哪個細節狀態）、
+// stageKey／subState（呼叫端比較清楚當下是哪個細節狀態時直接給，例如收件匣的「待主管核薪」）、
+// title、sub、prefill（卡片上原本打的字帶進補充說明）、preselect、candidate（應徵者自己操作）、okLabel、onConfirm(result)
+// 舊參數 group（"screening"／"interview"）照樣看得懂：沒給 c 也沒給 stageKey 時，screening＝履歷評估、其他＝面談
+function openReasonModal(opts){
+  opts = opts || {};
+  ensureMissReasonModal();
+  const kind = opts.kind === "decline" ? "decline" : "miss";
+  const snap = opts.c ? outcomeSnapshot(opts.c, opts.subState) : null;
+  const stageKey = RL_STAGES.includes(opts.stageKey) ? opts.stageKey
+    : (snap ? snap.stageKey : (opts.group === "screening" ? "screen" : "interview"));
+  const subState = opts.subState || (snap ? snap.subState : "");
+  _mrCtx = { kind, stageKey, subState };
+  _mrOnConfirm = opts.onConfirm;
+  document.getElementById("missReasonTitle").textContent = opts.title || (kind === "decline" ? "記錄候選人婉拒" : "標記為遺珠");
+  document.getElementById("missReasonSub").textContent = opts.sub || "";
+  const where = document.getElementById("missReasonWhere");
+  where.textContent = `這一關：${RL_STAGE_LABEL[stageKey]}${subState ? `・${subState}` : ""}`;
+  where.style.display = opts.candidate ? "none" : "";
+  document.getElementById("missReasonBody").innerHTML = rlChipsHtml("missReason", kind, stageKey,
+    { preselect: opts.preselect, prefill: opts.prefill, candidate: !!opts.candidate, question: opts.question,
+      placeholder: opts.candidate ? "想補充的話可以寫在這裡" : (kind === "decline" ? "想多交代的細節寫在這裡，例如對方怎麼說" : "想多交代的細節寫在這裡，例如具體差在哪裡") });
+  const ok = document.getElementById("missReasonOk");
+  ok.textContent = opts.okLabel || (kind === "decline" ? "確認記錄婉拒" : "確認標記遺珠");
+  ok.className = "mr-btn primary" + (kind === "decline" ? " decline" : "");
+  const ovEl = document.getElementById("missReasonOverlay");
+  if(ovEl.style.display !== "flex") _mrReturnFocus = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
+  ovEl.style.display = "flex";
+  try{ const f = document.querySelector("#missReasonOpts input"); if(f) f.focus(); }catch(e){}
+}
+function openMissReasonModal(opts){ openReasonModal(Object.assign({}, opts, { kind:"miss" })); }
+function closeMissReasonModal(){
+  const ov = document.getElementById("missReasonOverlay"); if(ov) ov.style.display = "none";
+  _mrOnConfirm = null;
+  const back = _mrReturnFocus; _mrReturnFocus = null;
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
+function confirmMissReasonModal(){
+  const ctx = _mrCtx || { kind:"miss", stageKey:"interview", subState:"" };
+  const r = rlCollect("missReason", { stageKey: ctx.stageKey, subState: ctx.subState });
+  if(!r) return;
+  const fn = _mrOnConfirm;
+  closeMissReasonModal();
+  if(fn) fn(r);
+}
+// 舊名稱相容（測試與其他呼叫端還在用）
+function missReasonsFor(group){ return reasonsFor("miss", group === "screening" ? "screen" : "interview"); }
+function missReasonLabelById(group, id, fallback){ return rlLabelById("miss", id, fallback); }
+function mrEsc(s){ return rlEsc(s); }
+// ===== 遺珠／婉拒原因庫 結束 =====
+
+// 2026-10-09：應徵者自己婉拒／撤回的收尾——跟後台同一套：停掉這一關的計時（Cycle Time 在這一刻結束）、
+// 清掉後台還掛著的這個人的後續待辦（還沒填的面談評估也一起清，已送出的留著當紀錄）
+function candSideCloseOut(c){
+  const nowIso = new Date().toISOString();
+  if(c.stageLog && c.stageLog.length){
+    const last = c.stageLog[c.stageLog.length - 1];
+    if(last && (last.exitedAt === null || last.exitedAt === undefined)){ last.exitedAt = nowIso; last.exitedBy = "應徵者"; }
+  }
+  try{
+    ["demo_hr_interview_tasks","demo_hire_decision_tasks","demo_hr_salary_range_tasks","demo_salary_manager_tasks",
+     "demo_salary_confirm_tasks","demo_hire_packets","demo_offer_amend_tasks","demo_interview_decision_tasks","demo_offer_send_tasks",
+     "demo_onboard_postpone_tasks","demo_resume_chase_tasks"].forEach(key => {
+      const list = JSON.parse(localStorage.getItem(key) || "[]");
+      if(!Array.isArray(list)) return;
+      const kept = list.filter(t => !t || t.candidateId !== c.id);
+      if(kept.length !== list.length) localStorage.setItem(key, JSON.stringify(kept));
+    });
+    const ev = JSON.parse(localStorage.getItem("demo_interview_eval_tasks") || "[]");
+    if(Array.isArray(ev)){
+      const keptEv = ev.filter(t => !t || t.candidateId !== c.id || t.status === "submitted");
+      if(keptEv.length !== ev.length) localStorage.setItem("demo_interview_eval_tasks", JSON.stringify(keptEv));
+    }
+  }catch(e){}
+}
+// 應徵者自己按的婉拒寫進決定紀錄：當下的階段、細節狀態跟原因一起記（後台職缺詳情頁姓名下面的「結果」讀這一筆）
+function candSideDecline(c, r, step){
+  if(!Array.isArray(c.decisionLog)) c.decisionLog = [];
+  c.decisionLog.push(Object.assign({ result:"withdrawn", label:"候選人婉拒", reason: r.text, step: step || "",
+    by:"應徵者", byCandidate:true, at: new Date().toISOString() }, outcomeSnapshot(c, r.subState), r.stageKey ? { stageKey:r.stageKey, stageLabel:RL_STAGE_LABEL[r.stageKey] } : {}));
+  attachOutcomeReasons(c, r);
+}
+
+// 畫面上「接受／婉拒／申請延期」哪個表單被展開，純粹是這頁暫存的UI狀態，不用存進candidate資料
+let formMode = null; // null | "accept" | "decline" | "postpone"
+
+function showForm(mode){ formMode = mode; render(); }
+function cancelForm(){ formMode = null; render(); }
+
+function respondAccept(){
+  const list = loadCandidates();
+  const c = list.find(x=>x.offerRespondToken && x.offerRespondToken===RESPOND_TOKEN);
+  if(!c) return;
+  c.offerResponse = { type:"accepted", respondedAt: new Date().toISOString() };
+  c.postOfferStatus = null;
+  c.updated = shortDate();
+  c.note = "候選人已透過系統回覆接受 Offer，進入待報到";
+  recordStageChangeHere(c, 5);
+  saveCandidates(list);
+  formMode = null;
+  render();
+}
+
+function respondDecline(){
+  // 2026-10-09（Tim 定案）：婉拒一律選原因（可以多選＋補充說明），沒有「不方便說」
+  const list = loadCandidates();
+  const c = list.find(x=>x.offerRespondToken && x.offerRespondToken===RESPOND_TOKEN);
+  if(!c) return;
+  const r = rlCollect("decl", { stageKey:"offer", subState: outcomeSubStateOf(c) || "Offer已發送" });
+  if(!r) return;
+  const reason = r.text;
+  candSideDecline(c, r, "回覆 Offer");
+  c.offerResponse = { type:"declined", reason, reasonCodes: r.codes.slice(), respondedAt: new Date().toISOString() };
+  c.status = "withdrawn";
+  c.postOfferStatus = null;
+  c.offerAmend = null;
+  c.updated = shortDate();
+  c.note = `候選人已透過系統婉拒 Offer，原因：${reason}`;
+  candSideCloseOut(c);
+  saveCandidates(list);
+  formMode = null;
+  render();
+}
+
+function respondPostpone(){
+  const dateEl = document.getElementById("postponeDate");
+  const reasonEl = document.getElementById("postponeReason");
+  const newDate = dateEl ? dateEl.value : "";
+  const reason = reasonEl ? reasonEl.value.trim() : "";
+  if(!newDate){ showAlertModal("請選擇希望延期到職的日期", "還沒選好"); return; }
+  if(v767IsPast(newDate)){ showAlertModal("希望到職的日期不能早於今天", "日期不對"); return; }   // v767
+  if(!reason){ showAlertModal("請填寫延期原因", "還沒填完"); return; }
+  const list = loadCandidates();
+  const c = list.find(x=>x.offerRespondToken && x.offerRespondToken===RESPOND_TOKEN);
+  if(!c) return;
+  c.offerResponse = { type:"postponed", requestedDate:newDate, reason, respondedAt: new Date().toISOString() };
+  // 不直接改到職日期——延期常常牽涉到公司內部（座位、設備、報到系統）的協調，
+  // 這裡只記錄候選人的申請，改成 postpone_requested 子狀態，等招募人員/主管看過
+  // 之後手動核准，才會正式把到職日期換成新的日期（見主系統 applyOutcome 的
+  // offer_postpone_confirmed 分支）
+  c.postOfferStatus = "postpone_requested";
+  c.updated = shortDate();
+  c.note = `候選人申請延期到職至 ${newDate}，原因：${reason}，待招募人員確認`;
+  dispatchOnboardPostponeTask(c, newDate, reason);
+  saveCandidates(list);
+  formMode = null;
+  render();
+}
+
+function render(){
+  const list = loadCandidates();
+  const democtrl = document.getElementById("democtrl");
+  const wrap = document.getElementById("mainArea");
+
+  if(!list){
+    democtrl.innerHTML = `🔧 這是示範用連結，讀取的是「職缺申請單詳情頁」存的候選人資料。`;
+    wrap.innerHTML = `<div class="card"><div class="emptystate">目前讀不到候選人資料，請先在同一個瀏覽器打開過一次「職缺申請單詳情頁」，讓示範資料寫進來，再重新整理這一頁。</div></div>`;
+    return;
+  }
+  // 找不到權杖對應的候選人時，訊息不能透露「id存不存在」這種可以拿去枚舉的線索——
+  // 不管是連結本身打錯、過期（婉拒/被駁回後token會被清空，見主系統 applyOutcome），
+  // 還是有人亂猜token，都一律顯示同一句「連結無效或已過期」，不區分原因
+  const c = list.find(x=>x.offerRespondToken && x.offerRespondToken===RESPOND_TOKEN);
+  // AH664：這份錄用通知書已經收回
+  if(!c && RESPOND_TOKEN && list.some(x=>x && (x.revokedOfferTokens || []).includes(RESPOND_TOKEN))){
+    democtrl.innerHTML = `🔧 這是示範用連結，讀取的是「職缺申請單詳情頁」存的候選人資料。`;
+    wrap.innerHTML = `<div class="card"><div class="emptystate"><div style="font-size:18px; font-weight:700; margin-bottom:8px;">這份錄用通知已經收回</div>公司調整了部分錄用條件，會寄給您更新後的錄用通知，請以新版為準。如有疑問，請與人力資源單位聯繫。</div></div>`;
+    return;
+  }
+  if(!c){
+    democtrl.innerHTML = `🔧 這是示範用連結，讀取的是「職缺申請單詳情頁」存的候選人資料。`;
+    wrap.innerHTML = `<div class="card"><div class="emptystate">此連結無效或已過期，如有疑問請與人力資源單位聯繫。</div></div>`;
+    return;
+  }
+  democtrl.innerHTML = `🔧 這是示範用連結，讀取的是「職缺申請單詳情頁」存的 <b>${c.name}</b> 目前的真實資料。您在這頁的回覆會直接寫回同一份資料，主系統那邊重新整理就會看到。　<span class="linklike2" onclick="location.reload()">🔄 重新整理</span>`;
+
+  // 狀態一：候選人已經婉拒（不管是不是在這頁婉拒的，只要狀態變成 withdrawn 就顯示這個結果）
+  if(c.status === "withdrawn" && c.offerResponse && c.offerResponse.type === "declined"){
+    wrap.innerHTML = `
+      <div class="confirmbanner muted">
+        <div class="ic">已回覆</div>
+        <h2>您已婉拒本次 Offer</h2>
+        <div class="sub">感謝您撥冗參與本次招募流程，期待未來仍有機會與您合作。</div>
+      </div>
+      <div class="designnote">🔧 設計說明：候選人婉拒後，這裡不會再顯示回覆表單；主系統那邊候選人狀態會變成「候選人婉拒」，招募人員可以看到您填寫的原因。</div>`;
+    return;
+  }
+
+  // 狀態二：候選人已申請延期，等招募人員核准新日期（還沒被主管核准之前，stage 還沒推進）
+  if(c.status === "active" && c.stage === 4 && c.postOfferStatus === "postpone_requested"){
+    const req = c.offerResponse || {};
+    wrap.innerHTML = `
+      <div class="confirmbanner warn">
+        <div class="ic">🕓</div>
+        <h2>已收到您的延期申請</h2>
+        <div class="sub">申請延期至 <b>${req.requestedDate || "—"}</b>，招募人員確認後會盡快通知您最終到職日期。</div>
+      </div>
+      <div class="card">
+        <div class="detailrow"><div class="k">申請延期至</div><div class="v strong">${req.requestedDate || "—"}</div></div>
+        <div class="detailrow"><div class="k">延期原因</div><div class="v">${extEscHtml(req.reason || "—")}</div></div>
+      </div>
+      <div class="designnote">🔧 設計說明：延期申請不會自動生效——招募人員／主管看過您給的新日期與原因後，會在系統裡核准，到職日期才會正式更新，屆時這裡會改顯示確認畫面。</div>`;
+    return;
+  }
+
+  // 狀態三：已確認接受（不管是原訂日期直接接受，還是延期申請被核准後的新日期，
+  // 只要 stage 推進到 5「待報到」，都顯示這個確認畫面）——這裡是候選人「接受了 Offer」，
+  // 還沒有真的去公司上班，標題不能寫「已確認到職」，那是等到職日期當天實際報到才成立的事，
+  // 這裡只是確認了接受、還在等到職日期
+  if(c.status === "active" && c.stage === 5){
+    const onb = c.onboarding || {};
+    wrap.innerHTML = `
+      <div class="confirmbanner">
+        <div class="ic">✓</div>
+        <h2>已確認接受，期待您的加入！</h2>
+        <div class="sub">預計到職日期：<b>${onb.date || "—"}</b></div>
+      </div>
+      <div class="card">
+        <div class="detailrow"><div class="k">職　　稱</div><div class="v">${onb.title || "—"}</div></div>
+        <div class="detailrow"><div class="k">到職日期</div><div class="v strong">${onb.date || "—"}</div></div>
+      </div>
+      <div class="noteline">🔒 職等與薪資明細請以先前寄送的<a href="錄用通知書_新版.html?token=${RESPOND_TOKEN}" target="_blank" style="color:var(--link); font-weight:700;">錄用通知書</a>為準，這裡不會重複顯示金額，避免透過連結外流。</div>
+      <div class="noteline">💰 薪資發放日為每月工作對應「次月5號」；若5號遇到國定假日或例假日，會提前入帳，不會延後。</div>
+      <div class="noteline">📩 報到相關文件與應備資料，我們會另外寄送到職須知信件給您，若有任何問題歡迎與人力資源單位聯繫。</div>`;
+    return;
+  }
+
+  // 狀態四：Offer 已寄出、候選人還沒回覆 —— 主要畫面：接受／婉拒／申請延期
+  if(c.status === "active" && c.stage === 4 && c.postOfferStatus === "offer_sent"){
+    const onb = c.onboarding || {};
+    const s = c.salaryFlow || {};
+    const req = c.reqSnapshot || {};
+
+    if(formMode === "accept"){
+      wrap.innerHTML = `
+        <div class="card">
+          <div class="greet">確認接受 Offer</div>
+          <div class="lead">確認後即完成回覆，招募人員會收到通知並協助您進行後續報到準備。</div>
+          <div class="actionrow">
+            <button class="btn btn-teal" onclick="respondAccept()">確認接受</button>
+            <button class="btn btn-ghost" onclick="cancelForm()">返回</button>
+          </div>
+        </div>`;
+      return;
+    }
+    if(formMode === "decline"){
+        wrap.innerHTML = `
+        <div class="card">
+          <div class="greet">婉拒 Offer</div>
+          <div class="lead">很遺憾您無法加入，請告訴我們原因，方便我們了解並持續改進。</div>
+          <div class="formbox">
+            ${rlChipsHtml("decl", "decline", "offer", { candidate:true, question:"婉拒原因（必選，可以勾多個）", placeholder:"想補充的話可以寫在這裡" })}
+          </div>
+          <div class="actionrow">
+            <button class="btn btn-outline-red" onclick="respondDecline()">確認婉拒</button>
+            <button class="btn btn-ghost" onclick="cancelForm()">返回</button>
+          </div>
+        </div>`;
+      return;
+    }
+    if(formMode === "postpone"){
+      wrap.innerHTML = `
+        <div class="card">
+          <div class="greet">申請延期到職</div>
+          <div class="lead">請填寫希望延期到職的日期與原因，招募人員確認後會與您聯繫最終日期。</div>
+          <div class="formbox">
+            <label>希望延期到職日期（必填）</label>
+            <input type="date" id="postponeDate" data-v767-future>
+            <label>延期原因（必填）</label>
+            <textarea id="postponeReason" rows="3" placeholder="例如：需完成前公司交接、個人事務安排等"></textarea>
+          </div>
+          <div class="actionrow">
+            <button class="btn btn-outline-blue" onclick="respondPostpone()">送出延期申請</button>
+            <button class="btn btn-ghost" onclick="cancelForm()">返回</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    // 你要求補上發薪日規則：每月薪資於「次月5號」發放，遇到國定假日／例假日提前入帳——
+    // 這是公司統一規則、跟這位候選人實際的薪資金額無關，不算機密任用資訊，所以直接寫在
+    // 網頁上就好，不用像職等/薪資金額那樣特地藏進PDF裡才顯示
+    wrap.innerHTML = `
+      <div class="card">
+        <div class="greet">${c.name}${c.nameEn?`（${c.nameEn}）`:""} 您好！</div>
+        <div class="lead">恭喜您獲得錄用！詳細任用條件（含職等、薪資）請點選下方「錄用通知書」核對無誤，再於下方回覆是否接受本次 Offer：</div>
+        <div class="detailrow"><div class="k">應徵職缺</div><div class="v">${req.reqTitle || onb.title || "—"}</div></div>
+        <div class="detailrow"><div class="k">單　　位</div><div class="v">${req.dept || "—"}</div></div>
+        <div class="detailrow"><div class="k">到職日期</div><div class="v strong">${onb.date || "—"}</div></div>
+        <div class="noteline" style="margin-top:0;">🔒 為避免透過網頁連結外流薪資／職等等機密任用資訊，詳細金額請以<a href="錄用通知書_新版.html?token=${RESPOND_TOKEN}" target="_blank" style="color:var(--link); font-weight:700;">錄用通知書</a>為準，這裡不會重複顯示。若內容有疑問，請與人力資源單位聯繫，先不要點選下方回覆。</div>
+        <div class="noteline">💰 薪資發放日為每月工作對應「次月5號」；若5號遇到國定假日或例假日，會提前入帳，不會延後。</div>
+        <div class="actionrow">
+          <button class="btn btn-teal" onclick="showForm('accept')">接受 Offer</button>
+          <button class="btn btn-outline-blue" onclick="showForm('postpone')">申請延期到職</button>
+          <button class="btn btn-outline-red" onclick="showForm('decline')">婉拒 Offer</button>
+        </div>
+      </div>
+      <div class="designnote">🔧 設計說明：這個網頁只負責記錄您「接受／婉拒／申請延期」這個動作，本身不會顯示職等或薪資金額——那些機密任用條件只會出現在另一個獨立的「錄用通知書」頁面（同一組一次性連結，依您的資料即時動態產生，不是固定範本），兩邊資料最終還是同一筆，不會對不起來，但顯示的管道刻意分開，降低連結被轉傳或截圖外流時的風險。</div>`;
+    return;
+  }
+
+  // 狀態五：目前沒有待處理的 Offer 回覆（還沒走到這一步、或流程已經結束）
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="emptystate">目前沒有待您回覆的錄用通知。</div>
+    </div>`;
+}
+
+render();
+
+// 主系統那邊如果有異動（例如招募人員手動核准延期），這裡也自動跟著更新
+window.addEventListener("storage", (e)=>{
+  if(e.key !== "demo_candidates") return;
+  // 2026-10-09：婉拒原因選到一半，不要被別的分頁的異動沖掉
+  const box = document.querySelector('[data-rl-box="decl"]');
+  if(box && (box.querySelector(".mr-opt input:checked") || ((box.querySelector(".mr-extra") || {}).value || "").trim())) return;
+  render();
+});
+
+// ============ 2026-09-11新增(AH268)：系統樣式的提示／確認視窗 ============
+// 取代瀏覽器原生 alert()／confirm()，緣由見 <style> 裡 .sysdlg-overlay 上方那段。
+// **這一份在每個頁面各自維護一份**（專案既有的「不共用模組」慣例），函式名稱、參數、元素 id
+// 都跟新人申請單_新版.html 那一份完全一致，改動時要八個檔案一起改。
+//
+// 每一處呼叫都自己講清楚標題（showAlertModal 的第二個參數）——AH263 初版是用「第一段夠短就
+// 當標題」的字數門檻自動猜，獨立QA抓到兩個問題：①十二則訊息只有三則猜得到，②同一則訊息的
+// 標題會隨組織名稱長短跑掉。訊息本文一個字都沒改，只是開頭那句結論拿去當標題之後，內文就
+// 不再重複印一次。
+//
+// 所有取元素的地方都做了 null 防呆：blockPageIfNoDomainAccess() 會把整個 body 換成「無權限」
+// 提示，那時候這些元素都不存在（跟 2026-08-16 QA-AG2-1 同一類問題）。
+// 2026-09-12新增(AH271第二輪，獨立QA全站搜出來的第二條通道)：應徵者可以自由打字、而且會
+// 流進內部畫面的內容不只推薦人資料——`Offer回覆頁_新版.html` 的婉拒原因／延期原因也會被寫進
+// 候選人摘要(c.note)與延期任務，而那兩個欄位在好幾個內部頁面是直接當 HTML 插進去的。
+// 這個函式的用法很單純：**任何會顯示「不是我們自己產生的文字」的地方，一律經過它**，
+// 不要去記「哪幾個欄位需要跳脫」——那種規則遲早會漏。
+function extEscHtml(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sysdlgEl(id){ try{ return document.getElementById(id); }catch(e){ return null; } }
+// 2026-09-12(AH271)：視窗要打開時，先把底部那條浮動提示收掉。
+// 【為什麼不是把浮動提示疊到視窗上面】AH269 本來是那樣做的（把它拉到最上層，免得被遮罩
+// 壓暗），獨立QA實測抓到那是把 AH268 修掉的 CRITICAL 換一個方向放回來：浮動提示沒有設成
+// 「點不到」，在 1366×660 這種常見的公司筆電解析度下，它整條橫在確認視窗的按鈕上——**取消
+// 跟確定兩顆都按不動**；更糟的是收件匣那種帶連結的浮動提示，使用者以為在點視窗裡的東西，
+// 實際點到連結、整頁被導走，手上正在做的事一起消失。
+// 改成「視窗一開就把它收掉」：兩者本來就不該同時存在（浮動提示是上一個動作的回報，視窗是
+// 下一件要你決定的事），而且原本那個「被壓暗看不清楚」的抱怨也一併沒了。
+function sysdlgHideToast(){
+  const t = sysdlgEl("toast");
+  if(!t) return;
+  t.classList.remove("show");        // 絕大部分頁面用 class 控制，移掉就收起來了
+  // **行內樣式只有在這一頁本來就用行內樣式控制時才碰**（目前只有人才庫，它的浮動提示是
+  // 動態建出來、用 opacity 控制的）。初版無條件寫 `t.style.opacity = "0"`，獨立QA抓到那是
+  // 一條 HIGH 回歸：行內樣式的優先權高過 class，而另外四頁的 CSS 根本沒有 opacity 這個屬性，
+  // 所以那個 0 會永久留著——**只要開過一次視窗，那一頁的浮動提示就再也顯示不出來**
+  //（刪卡片、送出、存草稿全部沒有成功回饋，新人申請單那條裡的「復原」按鈕也一起消失）。
+  // 空字串代表這一頁沒在用行內樣式，不要去動它
+  try{ if(t.style.opacity !== "") t.style.opacity = "0"; }catch(e){}
+}
+let _confirmModalOnOk = null, _confirmModalReturnFocus = null;
+// opts：okLabel／cancelLabel／danger。不傳時＝紅字的「確定／取消」，跟原本 confirm() 用在
+// 不可逆動作上的語氣一致；danger:false 時改成主色按鈕（那是「要做的事」不是危險動作）
+function showConfirmModal(title, msg, onConfirm, opts){
+  const o = opts || {};
+  sysdlgHideToast();
+  const ov = sysdlgEl("confirmModalOverlay");
+  // 問不到就不要做。初版寫成「找不到視窗就直接執行」，獨立QA指出方向反了——這個視窗守的
+  // 都是不可逆動作，沒問到人就動手比什麼都不做危險得多。實務上只有畫面被「無權限」整個
+  // 換掉時才會走到這裡，那時本來就沒有按鈕可以按
+  if(!ov) return;
+  sysdlgEl("confirmModalTitle").textContent = title || "確認";
+  sysdlgEl("confirmModalMsg").textContent = (msg == null) ? "" : String(msg);
+  const okBtn = sysdlgEl("confirmModalOkBtn");
+  okBtn.textContent = o.okLabel || "確定";
+  sysdlgEl("confirmModalCancelBtn").textContent = o.cancelLabel || "取消";
+  okBtn.classList.toggle("danger", o.danger !== false);
+  okBtn.classList.toggle("primary", o.danger === false);
+  _confirmModalOnOk = onConfirm;
+  const wasOpen = ov.style.display === "flex";   // 同上：已經開著就不要重記還原點
+  ov.style.display = "flex";
+  // 焦點要進到視窗裡（原生 confirm() 的焦點一定在按鈕上）。不做的話鍵盤使用者按 Enter 會
+  // 再觸發一次背景那顆按鈕，等於又開一次同樣的視窗——獨立QA抓到的。
+  // **落在哪一顆要看這是什麼動作**：不可逆的動作（刪除、清空、重置）落在「取消」，手滑按
+  // Enter 不會出事；不是危險動作的（核准、送出）落在「確定」，那是使用者本來就要做的事——
+  // 一刀切全放「取消」的話，跨月送出那種流程按 Enter 會變成放棄送出（獨立QA第二輪抓到）
+  if(!wasOpen){
+    _confirmModalReturnFocus = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement : null;
+  }
+  try{ sysdlgEl(o.danger === false ? "confirmModalOkBtn" : "confirmModalCancelBtn").focus(); }catch(e){}
+}
+function closeConfirmModal(){
+  const ov = sysdlgEl("confirmModalOverlay");
+  if(ov) ov.style.display = "none";
+  _confirmModalOnOk = null;
+  const back = _confirmModalReturnFocus;
+  _confirmModalReturnFocus = null;
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
+let _alertModalReturnFocus = null;
+function showAlertModal(msg, title){
+  const raw = (msg == null) ? "" : String(msg);
+  sysdlgHideToast();
+  const ov = sysdlgEl("alertModalOverlay");
+  if(!ov) return;
+  let body = raw;
+  // 呼叫端給的標題如果剛好就是訊息的第一段，內文就不要再印一次
+  if(title){
+    const lead = raw.split("\n\n")[0].trim();
+    if(lead && lead.replace(/[。：:]$/, "") === title){
+      body = raw.split("\n\n").slice(1).join("\n\n");
+    }
+  }
+  sysdlgEl("alertModalTitle").textContent = title || "提醒";
+  sysdlgEl("alertModalMsg").textContent = body.trim();
+  // 完整原文留在容器上，之後要查「當初到底跳了什麼字」不用把標題跟內文拼回去
+  ov.dataset.msg = raw;
+  // **已經開著的時候不要重記還原點**：連續跳兩則訊息時，第二次記到的會是上一個視窗的
+  // 「知道了」按鈕，關掉之後焦點就打在一個已經隱藏的按鈕上、等於掉回頁面最上面
+  const wasOpen = ov.style.display === "flex";
+  ov.style.display = "flex";
+  if(!wasOpen){
+    _alertModalReturnFocus = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement : null;
+  }
+  try{ sysdlgEl("alertModalOkBtn").focus(); }catch(e){}
+}
+function closeAlertModal(){
+  const ov = sysdlgEl("alertModalOverlay");
+  if(!ov) return;
+  ov.style.display = "none";
+  delete ov.dataset.msg;   // 不清掉的話關掉之後還讀得到上一則已經不存在的訊息
+  // 原生 alert() 關掉之後焦點會回到原處，自製視窗不還原的話鍵盤使用者的位置整個丟失
+  const back = _alertModalReturnFocus;
+  _alertModalReturnFocus = null;
+  if(back && document.contains(back)){ try{ back.focus(); }catch(e){} }
+}
+(function initSysDlg(){
+  const aov = sysdlgEl("alertModalOverlay"), cov = sysdlgEl("confirmModalOverlay");
+  if(aov) aov.addEventListener("click", e=>{ if(e.target.id==="alertModalOverlay") closeAlertModal(); });
+  if(cov) cov.addEventListener("click", e=>{ if(e.target.id==="confirmModalOverlay") closeConfirmModal(); });
+  const okBtn = sysdlgEl("confirmModalOkBtn");
+  if(okBtn) okBtn.addEventListener("click", ()=>{
+    const fn = _confirmModalOnOk;
+    closeConfirmModal();
+    if(fn) fn();
+  });
+  // Esc 關掉——原生視窗按 Esc 就會關，少了這個鍵盤使用者會覺得被關住。提示視窗疊在確認視窗
+  // 之上，所以先關上面那個；同一頁不該有「這個關得掉、隔壁那個關不掉」兩套鍵盤行為。
+  // **一定要用捕獲階段(第三個參數 true)並且把事件擋住**：獨立QA抓到的——人才庫_新版.html 早就有自己的
+  // 「Esc 關掉候選人抽屜」，它註冊得比這裡早，不擋的話按一次 Esc 會把提示視窗跟底下的抽屜一起
+  // 關掉，使用者的位置整個丟失（原生跳窗按 Esc 只會關掉跳窗本身）。沒有視窗開著時什麼都不做，
+  // 不影響各頁原本的 Esc 行為
+  // 視窗開著時 Tab 不可以跑到背後的元素上——原生跳窗是真的把整頁鎖住，自製的不會。
+  // 沒有這一段，鍵盤使用者會 Tab 到看不見（而且被遮罩蓋住點不到）的地方，完全迷路。
+  // 只在有視窗開著時介入；焦點跑掉（例如背景被重畫）時也拉回視窗裡
+  document.addEventListener("keydown", e=>{
+    if(e.key !== "Tab") return;
+    const a = sysdlgEl("alertModalOverlay"), c = sysdlgEl("confirmModalOverlay");
+    const box = (a && a.style.display === "flex") ? a
+              : ((c && c.style.display === "flex") ? c : null);
+    if(!box) return;
+    const items = [...box.querySelectorAll("button, a[onclick], input, select, textarea")];
+    if(!items.length) return;
+    const first = items[0], last = items[items.length - 1], cur = document.activeElement;
+    if(!box.contains(cur)){ e.preventDefault(); first.focus(); return; }
+    if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+  }, true);
+  document.addEventListener("keydown", e=>{
+    if(e.key !== "Escape") return;
+    const a = sysdlgEl("alertModalOverlay"), c = sysdlgEl("confirmModalOverlay");
+    const aOpen = !!(a && a.style.display === "flex"), cOpen = !!(c && c.style.display === "flex");
+    if(!aOpen && !cOpen) return;
+    e.stopPropagation();
+    if(e.stopImmediatePropagation) e.stopImmediatePropagation();
+    e.preventDefault();
+    if(aOpen){ closeAlertModal(); return; }
+    closeConfirmModal();
+  }, true);
+})();
+</script>
+
+<script>
+// ===== AH693：錄用通知書上點「需要延後報到？」→ 直接打開延後報到的申請表 =====
+(function(){ try{ if(new URLSearchParams(location.search).get("act") === "postpone"){ formMode = "postpone"; render(); } }catch(e){} })();
+</script>
+<script id="v767js">
+/* v767（10/27，Tim：日期整個系統都要看）：要選「之後」的日期（面談時段、報到日、延期到職日、補完期限）不能選今天以前 */
+function v767Today(){ const d = new Date(), p = n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; }
+function v767IsPast(ymd){ const s = String(ymd || "").trim().replace(/\//g, "-").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) && s < v767Today(); }
+function v767IsPastTime(ymd, hm){ const s = String(ymd || "").trim().replace(/\//g, "-").slice(0, 10); if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const t = new Date(`${s}T${(hm || "00:00").slice(0,5)}:00`).getTime(); return !isNaN(t) && t < Date.now(); }
+(function(){ const set = ()=>{ try{ document.querySelectorAll('input[type="date"][data-v767-future]').forEach(el=>{ if(!el.min) el.min = v767Today(); }); }catch(e){} };
+  try{ new MutationObserver(set).observe(document.body, { childList:true, subtree:true }); }catch(e){} set(); })();
+</script>
+<script>
+/* CH-120（11/11，Tim 323）：從錄用通知書點「需要延後報到？」進來的，〔返回〕回到錄用通知書；送出申請後也回到錄用通知書（那邊會寫「已收到您延後報到的申請」），不再落到這一頁舊的回覆畫面 */
+(function(){
+  try{
+    if(new URLSearchParams(location.search).get("act") !== "postpone") return;
+    const back = () => { location.href = `錄用通知書_新版.html?token=${encodeURIComponent(RESPOND_TOKEN)}`; };
+    window.c120Back = back;
+    cancelForm = function(){ back(); };
+    const r0 = respondPostpone;
+    respondPostpone = function(){
+      const before = (() => { try{ const c = (loadCandidates() || []).find(x => x.offerRespondToken === RESPOND_TOKEN); return c && c.postOfferStatus; }catch(e){ return null; } })();
+      const out = r0.apply(this, arguments);
+      try{ const c = (loadCandidates() || []).find(x => x.offerRespondToken === RESPOND_TOKEN); if(c && c.postOfferStatus === "postpone_requested" && before !== "postpone_requested") back(); }catch(e){}
+      return out;
+    };
+  }catch(e){ console.error(e); }
+})();
+</script>
+<script id="v356js">
+/* v356（11/11，Tim 331 OK）：同一個人在某張職缺「接受 Offer」（進入待報到／已雇用）→ 他在其他職缺還在跑的應徵，系統自動結束
+   ・原因：已在本公司其他職缺錄取（婉拒類「其他工作機會」、系統自動記、手動選單選不到；可再聯繫；人才庫不算負面）
+   ・收尾跟〔候選人婉拒〕同一套：停計時、清掉後續待辦（面談評估只清還沒填的）、選時段連結失效、Offer 收回、推薦人查核連結失效
+   ・通知：那張職缺的主管、負責 HR、當下手上有他待辦的人、已排面談的面試官（收件匣「流程被結束」通知）
+   ・只看結果、不改任何接受 Offer 的流程：任何頁面存了人選資料、或打開頁面時，都檢查一次（舊資料也一起整理）
+   ・接受 Offer 之後才投的應徵不動（例如到職後的內部轉調）
+   這一段每個頁面各放一份，改一邊要每一份一起改 */
+(function(){
+  if(window.__v356) return; window.__v356 = true;
+  const KEY = "demo_candidates", NKEY = "demo_flow_closed_notices";
+  const RID = "internal_hired", RLBL = "已在本公司其他職缺錄取";
+  const TASK_KEYS = ["demo_hr_interview_tasks","demo_hire_decision_tasks","demo_hr_salary_range_tasks","demo_salary_manager_tasks",
+    "demo_salary_confirm_tasks","demo_hire_packets","demo_offer_amend_tasks","demo_interview_decision_tasks","demo_offer_send_tasks",
+    "demo_onboard_postpone_tasks","demo_resume_chase_tasks"];
+  const NAME_FIELDS = ["managerName","hrName","hrConfirmName","assignee","owner","who","interviewer","evaluator","approver","submitter"];
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const _set = Storage.prototype.setItem;
+  let busy = false;
+  const W = (k, v) => { busy = true; try{ _set.call(localStorage, k, JSON.stringify(v)); }finally{ busy = false; } };
+  const md = () => { const d = new Date(); return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`; };
+  const who = c => c && c.personId ? "p:" + c.personId : (c && c.email && c.email !== "—" ? "e:" + String(c.email).trim().toLowerCase() : "");
+  const tm = v => { if(!v) return NaN; const s = String(v); const d = new Date(/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/.test(s) ? s.replace(/\//g, "-") + "T00:00:00" : s); return d.getTime(); };
+  // 示範職缺（跟簽核收件匣 RV_SEED_REQS 同一份）：還沒有核准職缺資料時，用來查職缺名稱、單位
+  const SEED = { "26010021":{ t:"資深韌體工程師", d:"雲端平台課" }, "26010033":{ t:"雲端後端工程師", d:"雲端平台課" }, "26010040":{ t:"前端工程師 (React)", d:"前端體驗課" },
+    "26009940":{ t:"機構工程師", d:"機構設計課" }, "26009951":{ t:"電路設計工程師", d:"機構設計課" }, "26009962":{ t:"測試工程師", d:"機構設計課" },
+    "26010101":{ t:"資深產品經理", d:"PM 一課" }, "26010120":{ t:"測試工程師", d:"雲端平台課" } };
+  function approved(no){ try{ const A = J("demo_approved_reqs", []); return (Array.isArray(A) ? A : []).find(r => r && String(r.no) === String(no)) || null; }catch(e){ return null; } }
+  function titleOf(c){
+    const a = approved(c.reqNo), s = c.reqSnapshot || {};
+    let t = (a && a.title) || s.reqTitle || c.arrangeReqTitle || "";
+    try{ if(!t && typeof POOL_REQ_PROFILE !== "undefined" && POOL_REQ_PROFILE[c.reqNo]) t = POOL_REQ_PROFILE[c.reqNo].title; }catch(e){}
+    try{ if(!t && typeof loadReqs === "function"){ const r = (loadReqs() || {})[c.reqNo]; if(r) t = r.title || ""; } }catch(e){}
+    if(!t && SEED[c.reqNo]) t = SEED[c.reqNo].t;
+    t = String(t || "").replace(/^\s*\d{6,}\s*[・·]?\s*/, "").trim();
+    return t || String(c.reqNo || "另一個職缺");
+  }
+  function deptOf(c){
+    const a = approved(c.reqNo), s = c.reqSnapshot || {};
+    let d = s.dept || (a && a.dept) || "";
+    try{ if(!d && typeof POOL_REQ_PROFILE !== "undefined" && POOL_REQ_PROFILE[c.reqNo]) d = POOL_REQ_PROFILE[c.reqNo].dept || ""; }catch(e){}
+    if(!d && SEED[c.reqNo]) d = SEED[c.reqNo].d;
+    return d;
+  }
+  window.v356DeptOf = deptOf; window.v356TitleOf = titleOf;
+  function orgPeople(dept, role){
+    if(!dept || typeof resolveOrgAssignee !== "function") return [];
+    try{ const leaf = typeof normalizeDeptLeaf === "function" ? normalizeDeptLeaf(dept) : dept; const r = resolveOrgAssignee(leaf, [role]); return (r && r.people) || []; }catch(e){ return []; }
+  }
+  function stageKeyOf(c){ const st = Number(c.stage) || 0; return st === 0 ? "screen" : st <= 3 ? "interview" : (c.postOfferStatus ? "offer" : "salary"); }
+  const ST_LBL = { screen:"履歷評估", interview:"面談", salary:"核薪", offer:"Offer" };
+  function acceptAt(w){
+    const r = w.offerResponse;
+    if(r && r.type === "accepted" && r.respondedAt) return r.respondedAt;
+    const e = (w.stageLog || []).find(x => x && Number(x.stage) === 5 && x.enteredAt);
+    if(e) return e.enteredAt;
+    const u = /^(\d{1,2})\/(\d{1,2})$/.exec(String(w.updated || ""));
+    if(u){ const d = new Date(new Date().getFullYear(), Number(u[1]) - 1, Number(u[2]), 23, 59); if(d.getTime() <= Date.now()) return d.toISOString(); }
+    return new Date().toISOString();
+  }
+  function appliedOf(c){ return c.appliedAt || ((c.stageLog || [])[0] || {}).enteredAt || ""; }
+  // ---------- 收尾 ----------
+  function closeOne(c, w, notices){
+    const at = new Date().toISOString(), wt = titleOf(w), ct = titleOf(c);
+    const sk = stageKeyOf(c), sl = (typeof RL_STAGE_LABEL !== "undefined" && RL_STAGE_LABEL[sk]) || ST_LBL[sk];
+    let sub = ""; try{ if(typeof outcomeSubStateOf === "function") sub = outcomeSubStateOf(c) || ""; }catch(e){}
+    const reason = `已接受「${wt}」的錄用`;
+    const hadOffer = !!(c.offerRespondToken || c.postOfferStatus === "offer_sent");
+    const doing = (()=>{ try{ if(typeof recStageText === "function") return recStageText(c); }catch(e){} return sl + (sub ? "／" + sub : ""); })();
+    // 收件人：手上有他待辦的人＋面試官（在清掉之前先記下來）
+    const to = new Set();
+    const addN = v => { String(v || "").split("、").map(s => s.trim()).filter(s => s && !/^（/.test(s)).forEach(s => to.add(s)); };
+    TASK_KEYS.concat(["demo_interview_eval_tasks"]).forEach(k => {
+      J(k, []).forEach(t => { if(!t || t.candidateId !== c.id) return; if(k === "demo_interview_eval_tasks" && t.status === "submitted") return;
+        NAME_FIELDS.forEach(f => addN(t[f]));
+        if(k === "demo_hire_packets" && Array.isArray(t.chain)){ const s = t.chain[t.currentStep] || {}; (s.people || []).concat(s.who || []).forEach(addN); } });
+    });
+    Object.keys(c).filter(k => /^interview\d*$/.test(k)).forEach(k => { const iv = c[k]; if(iv && (iv.awaitingCandidate || iv.confirmedSlot) && Number(c.stage) <= 2) (iv.interviewers || []).forEach(addN); });
+    if(Number(c.stage) === 1 && c.arrangeOwner) addN(c.arrangeOwner);
+    const dept = deptOf(c); orgPeople(dept, "manager").slice(0, 1).forEach(addN); orgPeople(dept, "recruiter").slice(0, 1).forEach(addN);
+    // 決定紀錄＋結束原因（跟〔候選人婉拒〕同一套欄位）
+    if(!Array.isArray(c.decisionLog)) c.decisionLog = [];
+    const info = { reasonKind:"decline", reasonCodes:[RID], reasonLabels:[RLBL], reasonCats:["offer"], reasonExtra: reason, stageKey: sk, stageLabel: sl, subState: sub };
+    c.decisionLog.push(Object.assign({ result:"withdrawn", label:"已在其他職缺錄取", reason, step: sl, by:"系統", at, v356:true }, info));
+    c.endReason = Object.assign({}, info, { at, byCandidate:false, bySystem:true });
+    c.declineReasons = [RLBL]; c.declineReasonCodes = [RID];
+    c.status = "withdrawn"; c.updated = md();
+    c.note = `已在「${wt}」職缺錄取（本人已接受錄用），這個應徵由系統自動結束`;
+    if(c.offerRespondToken) c.revokedOfferTokens = (c.revokedOfferTokens || []).concat([c.offerRespondToken]);
+    c.offerRespondToken = null; c.postOfferStatus = null; c.offerAmend = null;
+    Object.keys(c).filter(k => /^interview\d*$/.test(k)).forEach(k => { if(c[k] && c[k].awaitingCandidate) c[k].awaitingCandidate = false; });
+    if(Array.isArray(c.stageLog) && c.stageLog.length){ const l = c.stageLog[c.stageLog.length - 1]; if(l && (l.exitedAt === null || l.exitedAt === undefined)){ l.exitedAt = at; l.exitedBy = "系統"; } }
+    const rc = c.referenceCheck; if(rc && rc.status !== "completed" && rc.token){ rc.v356Token = rc.token; rc.token = null; rc.v356Cancelled = at; }
+    if(!Array.isArray(c.activityLog)) c.activityLog = [];
+    c.activityLog.push({ action:"auto_closed_other_hire", actor:"系統", comment: c.note, at: md() });
+    c.v356 = { winnerId: w.id, winnerReqNo: w.reqNo, winnerTitle: wt, at, stageLabel: sl, subState: sub, hadOffer };
+    // 待辦
+    TASK_KEYS.forEach(k => { const L = J(k, null); if(!Array.isArray(L)) return; const kept = L.filter(t => !t || t.candidateId !== c.id); if(kept.length !== L.length) W(k, kept); });
+    { const L = J("demo_interview_eval_tasks", null); if(Array.isArray(L)){ const kept = L.filter(t => !t || t.candidateId !== c.id || t.status === "submitted"); if(kept.length !== L.length) W("demo_interview_eval_tasks", kept); } }
+    notices.push({ id:`v356_${c.id}`, candidateId: c.id, candidateName: c.name, reqNo: c.reqNo, reqTitle: ct, dept,
+      result:"已在其他職缺錄取", reason: `${reason}${hadOffer ? "；這張職缺已寄出的錄用通知已收回" : ""}`, wasDoing: doing, by:"系統", at,
+      notifyTo: [...to], v356:true, winnerTitle: wt });
+  }
+  // ---------- 掃一遍：回傳有沒有改 ----------
+  // 同一個人＝同一個 personId，或同一個 Email（任一個對得上就算）；personId 對得上但名字、Email 都不一樣的舊資料不算
+  const em = c => (c && c.email && c.email !== "—") ? String(c.email).trim().toLowerCase() : "";
+  function same(a, b){
+    if(em(a) && em(a) === em(b)) return true;
+    if(a.personId && a.personId === b.personId) return !(a.name && b.name && a.name !== b.name && em(a) && em(b) && em(a) !== em(b));
+    return false;
+  }
+  // 人才庫已寄出／待評估、還沒成為應徵者的推薦與邀約：接受錄用之前發的，一起收回
+  const OKEY = "demo_outreach";
+  function oEmail(o){
+    let e = (o.invite && o.invite.email) || (o.snap && o.snap.email) || "";
+    if(!e){ try{ if(typeof v3FindPerson === "function"){ const pp = v3FindPerson(o.poolId); if(pp && pp.email && pp.email !== "—") e = pp.email; } }catch(x){} }
+    return String(e || "").trim().toLowerCase();
+  }
+  function sweepOutreach(list){
+    const W5 = list.filter(w => w && w.status === "active" && Number(w.stage) >= 5 && em(w));
+    if(!W5.length) return;
+    const O = J(OKEY, null); if(!Array.isArray(O)) return;
+    const notices = []; let ch = false;
+    O.forEach(o => {
+      if(!o || !["pending","considering","recommended"].includes(o.status)) return;
+      const oe = oEmail(o), pidKey = String(o.poolId || "");
+      const w = W5.find(x => (oe && oe === em(x)) || pidKey === "activeauto_" + em(x).replace(/[^a-z0-9]/g, "_")); if(!w) return;
+      const st = tm(((o.log || [])[0] || {}).at || o.at), a = tm(acceptAt(w));
+      if(!isNaN(st) && !isNaN(a) && st > a + 60000) return;   // 接受錄用之後才發的，不動
+      const at = new Date().toISOString(), wt = titleOf(w), kind = o.status === "recommended" ? "推薦" : "邀約";
+      const was = o.status === "recommended" ? "人才庫推薦・等主管評估" : (o.invite && !(o.invite.reply) ? "人才庫邀約・等本人回覆" : "人才庫邀約・接洽中");
+      o.log = (o.log || []).concat([{ at, by:"系統", result:"closed", note:`已接受「${wt}」的錄用，這個${kind}自動收回`, v356:true }]);
+      o.v356 = { winnerId: w.id, winnerTitle: wt, at, was: o.status, kind };
+      o.status = "closed"; ch = true;
+      const ot = titleOf({ reqNo: o.reqNo, reqSnapshot: { reqTitle: o.reqTitle } });
+      notices.push({ id:`v356o_${o.id}`, candidateId: null, candidateName: o.name || "", reqNo: o.reqNo, reqTitle: ot, dept: deptOf({ reqNo: o.reqNo }),
+        result:"已在其他職缺錄取", reason:`已接受「${wt}」的錄用，這個人才庫${kind}已自動收回`, wasDoing: was, by:"系統", at,
+        notifyTo: [...new Set([o.by, o.recMgr, o.contactBy, o.recDecision && o.recDecision.by].filter(Boolean))], v356:true, v356Outreach:true, winnerTitle: wt });
+    });
+    if(ch) W(OKEY, O);
+    if(notices.length){ const N = J(NKEY, []); const ids = new Set(N.map(n => n && n.id)); notices.forEach(n => { if(!ids.has(n.id)) N.push(n); }); W(NKEY, N.slice(-300)); }
+  }
+  window.v356SweepOutreach = () => { try{ sweepOutreach(J(KEY, []) || []); }catch(e){ console.warn("v356o", e); } };
+  function sweep(list){
+    if(!Array.isArray(list)) return false;
+    try{ sweepOutreach(list); }catch(e){ console.warn("v356o", e); }
+    // 每一筆「待報到／已雇用」只處理一次（第一次看到的時候）；之後 HR 重新啟用的、之後才投的，都不再動
+    const winners = list.filter(w => w && w.status === "active" && Number(w.stage) >= 5 && !w.v356Done);
+    if(!winners.length) return false;
+    const notices = []; let ch = false;
+    winners.forEach(w => {
+      const a = tm(acceptAt(w));
+      list.forEach(c => {
+        if(!c || c === w || c.id === w.id || c.status !== "active" || Number(c.stage) >= 5 || !same(c, w)) return;
+        const ap = tm(appliedOf(c));
+        if(!isNaN(a) && !isNaN(ap) && ap > a + 60000) return;   // 接受錄用之後才投的，不動
+        closeOne(c, w, notices);
+      });
+      w.v356Done = new Date().toISOString(); ch = true;
+    });
+    if(notices.length){ const N = J(NKEY, []); const ids = new Set(N.map(n => n && n.id)); notices.forEach(n => { if(!ids.has(n.id)) N.push(n); }); W(NKEY, N.slice(-300)); }
+    return ch;
+  }
+  // 現在這筆是不是「被系統自動結束、之後沒有再被別人改過」的狀態（畫面用）
+  window.v356Closed = c => { if(!c || c.status === "active" || !c.v356) return false; const l = (c.decisionLog || []).filter(e => e && ["rejected","missed","withdrawn"].includes(e.result)).slice(-1)[0]; return !!(l && l.v356); };
+  window.v356Sweep = sweep;
+  // 存人選資料的時候、打開頁面的時候、別的分頁改了資料的時候：檢查一次
+  let timer = null;
+  function run(){
+    timer = null;
+    try{
+      const L = J(KEY, null); if(!Array.isArray(L)) return;
+      if(!sweep(L)) return;
+      W(KEY, L);
+      try{ if(typeof window.v356After === "function") window.v356After(L); }catch(e){ console.warn("v356 after", e); }
+    }catch(e){ console.warn("v356", e); }
+  }
+  window.v356Run = run;
+  Storage.prototype.setItem = function(k, v){
+    const r = _set.apply(this, arguments);
+    if(!busy && this === localStorage && k === KEY && !timer) timer = setTimeout(run, 0);
+    return r;
+  };
+  window.addEventListener("storage", e => { if(e.key === KEY && !timer) timer = setTimeout(run, 0); });
+  if(document.readyState === "complete") setTimeout(run, 300); else window.addEventListener("load", () => setTimeout(run, 300));
+  // ---------- 原因庫：補上系統自動記的「已在本公司其他職缺錄取」（手動選單選不到；可再聯繫） ----------
+  if(typeof rlLoad === "function"){
+    const _rl = rlLoad;
+    rlLoad = function(){
+      const lib = _rl.apply(this, arguments);
+      try{ if(lib && Array.isArray(lib.decline) && !lib.decline.some(x => x && x.id === RID))
+        lib.decline.push({ id: RID, label: RLBL, cat:"offer", stages:["screen","interview","salary","offer"], active:true, auto:true, hrOnly:true, recontact:true, candLabel:"" }); }catch(e){}
+      return lib;
+    };
+    window.rlLoad = rlLoad;
+  }
+})();
+
+window.v356After = function(){ try{ render(); }catch(e){} };
+(function(){ if(typeof render !== "function") return; const _r = render;
+  render = function(){ const out = _r.apply(this, arguments);
+    try{ const L = loadCandidates() || [], c = L.find(x => x && x.v356 && (x.revokedOfferTokens || []).includes(RESPOND_TOKEN) && x.offerRespondToken !== RESPOND_TOKEN);
+      const w = document.getElementById("mainArea");
+      if(c && w && RESPOND_TOKEN) w.innerHTML = `<div class="emptystate"><div style="font-size:18px; font-weight:700; margin-bottom:8px;">這份錄用通知已經失效</div>您已接受本公司「${String(c.v356.winnerTitle || "").replace(/[<>&]/g, "")}」的錄用，這個職缺的應徵已經結束。如有疑問，請與人力資源單位聯繫。</div>`;
+    }catch(e){}
+    return out; };
+  window.render = render; try{ render(); }catch(e){} })();
+</script>
+<script id="v1163c">
+/* v1163（11/26，Tim 424）回任：應徵的人如果是前同事（人才庫「離職校友」，用 Email／電話比對），系統自動認出來
+   ・離職時職等、月薪：正式上線由人事系統帶入（用員工編號查）；這裡先放示範資料。只有看得到薪資的人看得到
+   ・這一段每個頁面各放一份，內容一樣，改一邊要每一份一起改 */
+(function(){
+  if(window.v1163Alum) return;
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const V1163_HCM = { "E012987": { grade:"10", m:62000 } };   // 示範：人事系統的離職時職等、月薪（用員工編號查）
+  // 示範：人才庫裡前同事的基本資料（人才庫頁面內建的示範資料；這裡放一份，別的頁面才認得出來；人才庫改過的照存的資料）
+  const SEED = { "e:zh.lai@gmail.com": { kind:"alumni", empId:"E012987", empDept:"雲端平台課", empTitle:"資深韌體工程師", hireDate:"2018/07/16", leftDate:"2026-07-31", exitReasonHr:"家庭因素搬回台中",
+    interactions:[{ at:"2026-07-31", by:"程雅慧", type:"離職面談", note:"願意保持聯絡，不排除兩三年後回任；資深韌體工程師 26010021 就是在補他的缺" }] } };
+  const metaOf = (meta, k) => (SEED[k] || meta[k]) ? Object.assign({}, SEED[k] || {}, meta[k] || {}) : null;
+  const ph = s => String(s || "").replace(/\D/g, "");
+  window.v1163Alum = function(c){
+    if(!c) return null;
+    const meta = J("demo_talent_meta", {}) || {}, em = String(c.email || "").trim().toLowerCase();
+    const pool = J("demo_talent_pool", []) || [];
+    const isAl = (k, m) => m && (m.kind === "alumni" || pool.some(x => x && x.source === "離職校友" && "e:" + String(x.email || "").trim().toLowerCase() === k));
+    let k = em ? "e:" + em : "", m = k ? metaOf(meta, k) : null;
+    if(!isAl(k, m) && ph(c.phone)){
+      const p = pool.find(x => x && ph(x.phone) && ph(x.phone) === ph(c.phone));
+      k = p && p.email ? "e:" + String(p.email).trim().toLowerCase() : ""; m = k ? metaOf(meta, k) : null;
+    }
+    if(!(isAl(k, m) && m.leftDate)){   // v1164（Tim 424）：應徵表填了員工編號，也用員工編號比對
+      const pa = c.portalAnswers || {}, id = (String(pa.formerEmployee === "是" ? pa.formerEmpRef || "" : "").toUpperCase().match(/E\d{4,}/) || [])[0];
+      if(id){ const kk = Object.keys(Object.assign({}, meta, SEED)).find(x => { const mm = metaOf(meta, x); return mm && String(mm.empId || "").toUpperCase() === id; }); if(kk){ k = kk; m = metaOf(meta, kk); } }
+    }
+    return isAl(k, m) && m.leftDate ? m : null;
+  };
+  window.v1163Prev = function(c){
+    const m = v1163Alum(c); if(!m) return null;
+    const h = V1163_HCM[m.empId] || {}, pay = Number(m.leftPay || h.m) || 0, grade = m.leftGrade || h.grade || "";
+    return (pay || grade) ? { m:pay, grade, at:String(m.leftDate || "").slice(0, 7).replace("-", "/") } : null;
+  };
+  window.v1163PrevText = function(c){ const p = v1163Prev(c); if(!p) return ""; return `離職時（${p.at}）：${[p.grade ? `職等 ${p.grade}` : "", p.m ? `月薪 ${p.m.toLocaleString("en-US")}` : ""].filter(Boolean).join("、")}`; };
+})();
+</script>
+
+<script id="v1164c">
+/* v1164（11/26，Tim 424）應徵者在應徵表填「以前曾在本公司任職：是」，但離職名單用 Email、手機、員工編號都對不到 → 等 HR 確認
+   ・HR 確認是前同事：標「前同事」（沒有離職名單的資料可以帶）；確認不是：什麼都不標
+   ・這一段每個頁面各放一份，內容一樣，改一邊要每一份一起改 */
+(function(){
+  if(window.v1164Claim || typeof v1163Alum !== "function") return;
+  const K = "demo_v1164_former";
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  window.v1164Claim = function(c){
+    const pa = (c && c.portalAnswers) || {};
+    if(pa.formerEmployee !== "是" || v1163Alum(c)) return null;
+    return { ref:String(pa.formerEmpRef || "").trim(), dec:(J(K, {}) || {})[c.id] || null };
+  };
+  window.v1164Set = function(cid, v){
+    const D = J(K, {}) || {}; let me = ""; try{ me = currentIdentity(); }catch(e){}
+    D[cid] = { v, by:me, at:new Date().toISOString() }; try{ localStorage.setItem(K, JSON.stringify(D)); }catch(e){}
+  };
+})();
+</script>
+<script id="v1213c">
+/* v1213（12/2，Tim）回任：系統比對不到、但可能是前同事 → HR 從離職名單點選「就是這位／都不是」
+   ・可能是前同事：姓名跟離職同事相同、履歷寫了本公司、本人說以前在本公司任職（Email、手機、員工編號都對不到）
+   ・應徵時只標「可能是前同事」不給任務；HR 填薪資範圍時最上面先點選，點了「就是這位」就帶出離職時職等、月薪
+   ・點選後算前同事（任用類別回任、工號照離職名單）；點「都不是」照一般人選
+   ・離職名單正式上線從 PeopleSoft 查；這裡先放示範資料
+   ・這一段每個頁面各放一份，內容一樣，改一邊要每一份一起改（職缺詳情頁、簽核收件匣、Offer回覆頁） */
+(function(){
+  if(window.v1213Sus || typeof v1163Alum !== "function") return;
+  const K = "demo_v1213_pick";
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, m => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[m]);
+  const ym = s => String(s || "").slice(0, 7).replace(/-/g, "/");
+  // 示範：PeopleSoft 離職名單
+  const EXITS = [
+    { key:"e:zh.lai@gmail.com", name:"賴宗翰", idno:"H123012987", empId:"E012987", empDept:"雲端平台課", empTitle:"資深韌體工程師", hireDate:"2018-07-16", leftDate:"2026-07-31", leftGrade:"10", leftPay:62000 },
+    { key:"x:E010233", name:"吳信宏", idno:"A123010233", empId:"E010233", empDept:"業務部", empTitle:"業務專員", hireDate:"2015-03-02", leftDate:"2019-11-29", leftGrade:"8", leftPay:41000 },
+    { key:"x:E015870", name:"吳信宏", idno:"F123015870", empId:"E015870", empDept:"韌體研展課", empTitle:"韌體工程師", hireDate:"2021-08-02", leftDate:"2024-05-31", leftGrade:"9", leftPay:52000 },
+    { key:"x:E011456", name:"林佳穎", idno:"B223011456", empId:"E011456", empDept:"品保部", empTitle:"品保工程師", hireDate:"2017-04-10", leftDate:"2023-02-28", leftGrade:"9", leftPay:50000, rehire:"no", rehireReason:"離職交接不完整", rehireBy:"程雅慧" }
+  ];
+  window.v1213Exits = () => EXITS.slice();
+  const _alum = window.v1163Alum;
+  window.v1213AutoAlum = _alum;
+  const pickOf = c => c ? ((J(K, {}) || {})[c.id] || null) : null;
+  window.v1213PickOf = pickOf;
+  // 點選了「就是這位」→ 算前同事
+  window.v1163Alum = function(c){ const r = _alum.apply(this, arguments); if(r) return r; const p = pickOf(c); return p && p.rec ? Object.assign({ kind:"alumni", byPick:true }, p.rec) : null; };
+  // 點選過（不論是不是）→ 舊的「本人說是、等 HR 確認」不再出現
+  if(typeof window.v1164Claim === "function"){ const _c = window.v1164Claim; window.v1164Claim = function(c){ if(pickOf(c)) return null; return _c.apply(this, arguments); }; }
+  const workText = c => [c.company || ""].concat((c.workHistory || []).map(w => [w.company, w.title, w.dept].filter(Boolean).join(" "))).join(" ");
+  const OURS = /緯創|wistron/i;
+  window.v1213Sus = function(c){
+    if(!c || _alum(c)) return null;
+    const pa = c.portalAnswers || {}, why = [];
+    const same = EXITS.filter(x => x.name && x.name === String(c.name || "").trim());
+    if(same.length) why.push("離職名單有同名的人");
+    if(OURS.test(workText(c))) why.push("履歷寫了本公司");
+    if(pa.formerEmployee === "是") why.push(`本人說以前在本公司任職${pa.formerEmpRef ? `（${pa.formerEmpRef}）` : ""}`);
+    if(!why.length) return null;
+    let dec = pickOf(c);
+    if(!dec){ try{ const v = (J("demo_v1164_former", {}) || {})[c.id]; if(v) dec = { key: v.v === "yes" ? "old" : "", by:v.by, at:v.at }; }catch(e){} }
+    // 吻合：本人寫的員工編號、部門、年份，或履歷裡本公司那段的時間跟在職期間重疊
+    const ref = String(pa.formerEmpRef || ""), wk = (c.workHistory || []).filter(w => OURS.test(String(w.company || "")));
+    const fit = x => (x.empId && ref.toUpperCase().includes(x.empId)) || (x.empDept && ref.includes(x.empDept)) || (x.leftDate && ref.includes(x.leftDate.slice(0, 4) + " 年離職"))
+      || wk.some(w => { const a = String(w.startYM || w.period || "").slice(0, 4), b = String(w.endYM || "").slice(0, 4) || a; return a && x.hireDate && a <= x.leftDate.slice(0, 4) && b >= x.hireDate.slice(0, 4); });
+    const list = EXITS.filter(x => same.includes(x) || fit(x)).map(x => ({ x, fit:fit(x) })).sort((a, b) => (b.fit ? 1 : 0) - (a.fit ? 1 : 0));
+    return { why, list, dec };
+  };
+  const row = (cid, x, fit) => `<div class="v1213r" data-nopid data-v363no><div><b>${E(x.name)}</b>・${E(x.empId)}・${E(x.empDept)}・${E(x.empTitle)}${fit ? `<em>吻合</em>` : ""}<small>在職 ${E(ym(x.hireDate))}–${E(ym(x.leftDate))}</small></div><button class="v1213b" onclick="v1213Do('${E(cid)}','${E(x.key)}')">就是這位</button></div>`;
+  window.v1213PickHtml = function(c){
+    const s = v1213Sus(c); if(!s || s.dec) return "";
+    const cid = String(c.id);
+    return `<div class="v1213pk" id="v1213pk"><div class="v1213h">先確認：他可能是前同事</div><div class="v1213w">${E(s.why.join("・"))}</div>
+      ${s.list.map(o => row(cid, o.x, o.fit)).join("")}
+      <input class="v1213q" placeholder="用姓名或員工編號找其他離職同事" oninput="v1213Find('${E(cid)}', this.value)"><div id="v1213f"></div>
+      <div class="v1213ft"><button class="v1213b no" onclick="v1213Do('${E(cid)}','')">都不是，他不是前同事</button></div></div>`;
+  };
+  window.v1213Find = function(cid, q){
+    const el = document.getElementById("v1213f"); if(!el) return; q = String(q || "").trim();
+    const L = q ? EXITS.filter(x => x.name.includes(q) || x.empId.toUpperCase().includes(q.toUpperCase())) : [];
+    el.innerHTML = q ? (L.length ? L.map(x => row(cid, x, false)).join("") : `<div class="v1213w">離職名單找不到「${E(q)}」</div>`) : "";
+  };
+  window.v1213Do = function(cid, key){
+    const x = EXITS.find(z => z.key === key) || null;
+    const D = J(K, {}) || {}; let me = ""; try{ me = currentIdentity(); }catch(e){}
+    D[cid] = { key: x ? key : "", rec: x ? Object.assign({}, x) : null, by:me, at:new Date().toISOString() };
+    try{ localStorage.setItem(K, JSON.stringify(D)); }catch(e){}
+    try{ if(typeof showToast === "function") showToast(x ? `已確認是前同事：${x.name}・${x.empId}` : "已確認不是前同事"); }catch(e){}
+    try{ if(typeof window.v1213After === "function") window.v1213After(cid, x); }catch(e){}
+  };
+  // HR 點錯人 → 〔改〕：清掉點選（連同「不建議回任」的決定），重新點
+  window.v1213Undo = function(cid){
+    const D = J(K, {}) || {}; delete D[cid]; try{ localStorage.setItem(K, JSON.stringify(D)); }catch(e){}
+    try{ const D2 = J("demo_v1214_norehire", {}) || {}; if(D2[cid]){ delete D2[cid]; localStorage.setItem("demo_v1214_norehire", JSON.stringify(D2)); } }catch(e){}
+    try{ if(typeof window.v1213After === "function") window.v1213After(cid, null, "undo"); }catch(e){}
+  };
+  // v1219（12/2，Tim）人選接受 Offer 後，在報到資料填了本人身分證字號 → 跟離職名單（PeopleSoft）比對
+  //   ・對到、但系統沒把他算成這位前同事（沒標、或標成別人）→ 負責 HR 收到「身分證字號對到前同事」
+  window.v1219Hit = function(c){
+    if(!c || c.status !== "active" || typeof window.OBP !== "object") return null;
+    let id = ""; try{ id = String((((OBP.get(c).items || {}).docs || {}).data || {}).idno || "").trim().toUpperCase(); }catch(e){}
+    if(!id) return null;
+    const x = EXITS.find(z => z.idno && z.idno.toUpperCase() === id); if(!x) return null;
+    const m = v1163Alum(c); if(m && String(m.empId || "") === x.empId) return null;
+    return { x, m };
+  };
+  // v1214（12/2，Tim B）：HR 註記「不建議回任」的前同事 → 不進履歷評估，先停在 HR 那裡，HR 決定〔還是讓他繼續〕或〔結束（遺珠）〕
+  //   ・應徵時就對到的：收件匣給負責 HR 任務；HR 之後才點選出來的（職缺詳情頁、填薪資範圍）：點下去當下就在同一個地方決定
+  const K2 = "demo_v1214_norehire";
+  const decOf = c => c ? ((J(K2, {}) || {})[c.id] || null) : null;
+  window.v1214Dec = decOf;
+  window.v1214Hold = function(c){ if(!c || c.status !== "active") return false; const m = v1163Alum(c); return !!(m && m.rehire === "no" && !decOf(c)); };
+  window.v1214Html = function(c){
+    if(!v1214Hold(c)) return ""; const m = v1163Alum(c), cid = E(String(c.id));
+    return `<div class="v1214" id="v1214"><div class="v1213h">HR 註記不建議回任</div><div class="v1213w">${E(m.rehireReason || "沒寫原因")}${m.rehireBy ? `（${E(m.rehireBy)}）` : ""}</div>
+      <div class="v1213ft"><button class="v1213b no" onclick="v1214Do('${cid}','end')">結束（遺珠）</button><button class="v1213b" onclick="v1214Do('${cid}','go')">還是讓他繼續</button></div></div>`;
+  };
+  window.v1214Do = function(cid, v){
+    const D = J(K2, {}) || {}; let me = ""; try{ me = currentIdentity(); }catch(e){}
+    D[cid] = { v, by:me, at:new Date().toISOString() }; try{ localStorage.setItem(K2, JSON.stringify(D)); }catch(e){}
+    if(v === "end"){ try{ if(typeof window.v1214End === "function") window.v1214End(cid); }catch(e){ console.warn("v1214", e); } }
+    try{ if(typeof showToast === "function") showToast(v === "end" ? "已結束（遺珠）：不建議回任" : "已讓他繼續"); }catch(e){}
+    try{ if(typeof window.v1213After === "function") window.v1213After(cid, null, v === "end" ? "nr_end" : "nr_go"); }catch(e){}
+  };
+})();
+</script>
+<style id="v1213css">.v1213pk{background:#FBF8F4; border:1px solid #E4DDD4; border-radius:10px; padding:12px 14px; margin:0 0 14px;} .v1213h{font-weight:600; font-size:14px; color:#3F3A35;} .v1213w{font-size:12.5px; color:#8A8178; margin:2px 0 8px;}
+.v1213r{display:flex; align-items:center; justify-content:space-between; gap:10px; background:#fff; border:1px solid #E7E1D9; border-radius:8px; padding:8px 12px; margin:6px 0; font-size:13px; line-height:1.6;} .v1213r small{display:block; color:#8A8178; font-size:12px;} .v1213r em{font-style:normal; font-size:11.5px; background:#E8F0E6; color:#3F6B3A; border-radius:4px; padding:1px 6px; margin-left:6px;}
+.v1213b{border:1px solid #C8602A; background:#fff; color:#B4502A; border-radius:6px; padding:4px 12px; font-size:13px; cursor:pointer; white-space:nowrap;} .v1213b:hover{background:#FBEFE7;} .v1213b.no{border-color:#CFC7BD; color:#6B625A;}
+.v1214{background:#FBEDE8; border:1px solid #EFC7B8; border-radius:10px; padding:12px 14px; margin:0 0 14px;} .v1214 .v1213h{color:#B4462B;}
+.v1213q{width:100%; box-sizing:border-box; margin-top:6px; padding:7px 10px; border:1px solid #E1DAD1; border-radius:6px; font-size:13px;} .v1213ft{display:flex; justify-content:flex-end; margin-top:8px;}</style>
+
+<script id="v1166c">
+/* v1166（11/26，Tim 424）任用類別：新進／回任——系統自動判斷，HR 可以改（要寫原因，留紀錄）
+   ・回任＝前同事：離職名單對得到（v1163），或應徵者說是、HR 確認是前同事（v1164）
+   ・預定工號跟著它：回任 → 沿用原工號（v1216：不看離職多久）；HR 改成新進 → 給新號
+   ・這一段每個頁面各放一份，內容一樣，改一邊要每一份一起改（職缺詳情頁、簽核收件匣、Offer回覆頁） */
+(function(){
+  if(window.v1166Type || typeof v1163Alum !== "function") return;
+  const K = "demo_v1166_hiretype";
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const d10 = s => String(s || "").slice(0, 10).replace(/-/g, "/");
+  window.v1166Type = function(c){
+    if(!c) return null;
+    const o = (J(K, {}) || {})[c.id] || null, x = typeof v1164Claim === "function" ? v1164Claim(c) : null;
+    let m = v1163Alum(c);
+    if(!m){ const e = String(c.email || "").trim().toLowerCase(), mm = e ? (J("demo_talent_meta", {}) || {})["e:" + e] : null; if(mm && mm.empId && mm.leftDate) m = mm; }   // 人才檔案有員工編號＋離職日，也算前同事
+    const auto = (m || (x && x.dec && x.dec.v === "yes")) ? "回任" : "新進", t = o ? o.v : auto;
+    const note = t === "回任" ? (m ? `前同事・${d10(m.leftDate)} 離職` : (x && x.dec && x.dec.v === "yes" ? "HR 確認是前同事" : "")) : "";
+    return { t, auto, o, m: t === "回任" ? m : null, note };
+  };
+  window.v1166Set = function(cid, v, why){
+    const D = J(K, {}) || {}; let me = ""; try{ me = currentIdentity(); }catch(e){}
+    D[cid] = { v, why:String(why || ""), by:me, at:new Date().toISOString() };
+    try{ localStorage.setItem(K, JSON.stringify(D)); }catch(e){}
+    // 已經配了預定工號（還沒報到）→ 作廢，照新的任用類別重配
+    try{ const reg = J("demo_empno_reg", []) || [], a = reg.find(e => e && String(e.cid) === String(cid) && e.status === "pre");
+      if(a){ a.status = "void"; a.voidAt = new Date().toISOString(); a.voidWhy = `任用類別改成${v}`; localStorage.setItem("demo_empno_reg", JSON.stringify(reg)); } }catch(e){}
+  };
+  // 給預定工號用：m0 是原本用 Email 找到的人才檔案
+  window.v1166Emp = function(c, m0){
+    const T = v1166Type(c); if(!T) return m0;
+    if(T.o && T.t === "新進") return (m0 && m0.leftDate) ? null : m0;   // HR 改成新進：不沿用離職前的工號（在職調動照舊）
+    return T.m || m0;
+  };
+})();
+</script>
+<script id="v409sync">
+/* ===== v409（11/18，Tim）：員工編號 第 2 步——錄用時系統自動配號（各頁同一份，改要每一頁一起改：職缺詳情頁、Offer回覆頁、簽核收件匣）=====
+   規則（Tim 11/18 定）：
+   ・人選接受錄用、進入「待報到」，而且有報到日 → 配「預定工號」＝報到日的民國年 3 碼＋月份 2 碼＋流水號（每月從 1 開始，碼數看後臺）
+   ・人選申請改報到日、還沒同意前不配；報到日改到別的月份 → 舊號作廢、重配新月份的號
+   ・沒來報到、婉拒、離開錄用流程 → 預定工號作廢，號碼不回收
+   ・轉成已雇用 → 預定工號變正式工號；按〔沒來報到〕勾完原因 → 正式工號作廢（只記一行「報到當天沒來」；中途取消照舊是正式工號）
+     （v411：〔沒來報到〕為了用「婉拒到職」的原因視窗，會暫時把人選放回待報到——這段時間工號不動、不記紀錄）
+   ・在職同事（集團內調動）沿用原工號；回任一律沿用原工號，不看離職多久（v1216，12/2 Tim；原本：三個月內沿用、超過給新號）
+   ・這個功能上線前就已經報到的人，不補配（工號以人資系統為準）
+   號碼存 demo_empno_reg（後臺「員工編號」也讀這一份）；每次存人選資料、打開頁面時對一次，時間記當下 */
+(function(){
+  if(window.__v409) return; window.__v409 = true;
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const p2 = n => String(n).padStart(2, "0");
+  const day = s => { const m = String(s || "").match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/); if(!m) return null; const d = new Date(+m[1], +m[2] - 1, +m[3]); return isNaN(d) ? null : d; };
+  const ymOf = d => String(d.getFullYear() - 1911) + p2(d.getMonth() + 1);
+  const cfg = () => { const c = J("demo_empno_cfg", {}) || {}; return { digits: [3,4,5,6].includes(+c.digits) ? +c.digits : 4, next: c.next || {} }; };
+  const nextSerial = (reg, ym) => Math.max(+cfg().next[ym] || 1, reg.filter(r => r && String(r.ym) === String(ym) && r.serial).reduce((m, r) => Math.max(m, +r.serial || 0), 0) + 1);
+  const meta = c => { const m = J("demo_talent_meta", {}) || {}; const e = String(c && c.email || "").trim().toLowerCase(); return (e && m["e:" + e]) || null; };
+  const plus3m = d => { const x = new Date(d); x.setMonth(x.getMonth() + 3); return x; };
+  function hiredAt(c){ const L = (c && c.stageLog) || [], e = [...L].reverse().find(x => x && Number(x.stage) === 6); return e && e.enteredAt ? new Date(e.enteredAt) : null; }
+  window.v409Sync = function(list){
+    // v411：背景（隱藏的）頁面不配號——它手上的人選資料可能是舊的，配號只在使用者正在看的頁面做
+    try{ if(window.top !== window.self) return false; }catch(e){ return false; }
+    if(!Array.isArray(list)) list = J("demo_candidates", []);
+    if(!Array.isArray(list)) return false;
+    let since = localStorage.getItem("demo_empno_since");
+    if(!since){ since = new Date().toISOString(); try{ localStorage.setItem("demo_empno_since", since); }catch(e){} }
+    const reg = J("demo_empno_reg", []); if(!Array.isArray(reg)) return false;
+    const now = new Date().toISOString(); let ch = false;
+    const vo = (e, why) => { e.status = "void"; e.voidAt = now; e.voidWhy = why; ch = true; };
+    list.forEach(c => {
+      if(!c || c.id == null) return;
+      let act = reg.find(e => e && String(e.cid) === String(c.id) && e.status !== "void");
+      const stg = Number(c.stage), d = day(c.onboarding && c.onboarding.date);
+      const want = c.status === "active" && (stg === 5 || stg === 6) && !!d;
+      if(!want){
+        // v411：已經是正式工號又離開流程＝報到當天沒來（〔沒來報到〕7 天內才按得到）
+        if(act) vo(act, (act.status === "formal" || c.v395Hold) ? "報到當天沒來" : c.status === "withdrawn" ? "人選婉拒或沒來報到" : c.status !== "active" ? "離開錄用流程" : "退回錄用前的關卡");
+        return;
+      }
+      if(stg === 6 && !act && !reg.some(e => e && String(e.cid) === String(c.id))){ const h = hiredAt(c); if(!h || h < new Date(since)) return; }   // 上線前就報到的不補配
+      const ym = ymOf(d), pp = c.postOfferStatus === "postpone_requested";
+      if(act && act.status === "pre" && !act.reuse && act.ym !== ym && !pp){ vo(act, `報到日改到 ${+ym.slice(0, -2)} 年 ${+ym.slice(-2)} 月`); act = null; }
+      if(!act){
+        if(pp) return;   // 人選申請改報到日，等我們同意後才配
+        const m = (typeof v1166Emp === "function" ? v1166Emp(c, meta(c)) : meta(c)), base = { cid: c.id, name: c.name || "", reqNo: c.reqNo || "", at: now, date: c.onboarding.date };
+        if(m && m.empId && !m.leftDate) act = Object.assign(base, { no: String(m.empId), ym, serial: null, reuse: "internal", status: "pre" });
+        else if(m && m.empId && day(m.leftDate)) act = Object.assign(base, { no: String(m.empId), ym, serial: null, reuse: "rehire", leftDate: m.leftDate, status: "pre" });
+        else { const dg = cfg().digits, s = nextSerial(reg, ym); act = Object.assign(base, { no: ym + String(s).padStart(dg, "0"), ym, serial: s, digits: dg, status: "pre" }); }
+        reg.push(act); ch = true;
+      }
+      if(stg === 6 && act.status === "pre"){ const h = hiredAt(c); act.status = "formal"; act.formalAt = (h && !isNaN(h)) ? h.toISOString() : now; ch = true; }   // v411：正式生效時間＝真的轉已雇用的那一刻
+      // v411：正式工號不會再變回預定——人選真的沒來，是走〔沒來報到〕勾原因、離開流程，那時直接作廢
+      if(act.date !== c.onboarding.date){ act.date = c.onboarding.date; ch = true; }
+    });
+    if(ch){ try{ localStorage.setItem("demo_empno_reg", JSON.stringify(reg)); }catch(e){} }
+    return ch;
+  };
+  // 這個人目前的工號（沒有就 null），以及配號紀錄（含作廢的）
+  window.v409Of = cid => { const reg = J("demo_empno_reg", []) || []; const all = reg.filter(e => e && String(e.cid) === String(cid)); return { cur: all.find(e => e.status !== "void") || null, all }; };
+  ["saveCandidates", "saveCandidatesShared"].forEach(n => {
+    if(typeof window[n] !== "function") return;
+    const f = window[n];
+    window[n] = function(list){ const r = f.apply(this, arguments); try{ v409Sync(list); }catch(e){ console.warn("v409", e); } return r; };
+  });
+  const boot = () => { try{ v409Sync(); }catch(e){ console.warn("v409", e); } };
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 300)); else setTimeout(boot, 300);
+})();
+</script>
+
+<style id="v417css">
+/* v417（11/19，Tim 372）：輔導員的 Email＋測試信箱（原型看得到寄了什麼） */
+#v417M{position:fixed; inset:0; background:rgba(40,30,20,.38); z-index:10050; display:flex; align-items:flex-start; justify-content:center; padding:5vh 12px; overflow:auto;}
+#v417M .mw{width:560px; max-width:100%; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 14px 44px rgba(0,0,0,.22); font-size:14px; color:#2B2622;}
+#v417M .tb{background:#FFF4E2; color:#8A5A12; font-size:12.5px; padding:8px 14px; border-bottom:1px solid #F0DDBF; display:flex; align-items:center; gap:10px;}
+#v417M .tb button{margin-left:auto; border:0; background:none; font-size:20px; line-height:1; color:#8A5A12; cursor:pointer;}
+#v417M .hd{padding:12px 16px; border-bottom:1px solid #F0EBE5; font-size:12.5px; color:#8C8279; line-height:1.7;}
+#v417M .hd b{color:#2B2622;}
+#v417M .sj{font-size:16px; font-weight:700; color:#2B2622; margin-top:3px;}
+#v417M .bd{padding:14px 16px; line-height:1.8;}
+#v417M .kv{display:grid; grid-template-columns:76px 1fr; gap:2px 10px; background:#FAF8F5; border-radius:8px; padding:9px 12px; margin:10px 0;}
+#v417M .kv span:nth-child(odd){color:#8C8279;}
+#v417M h4{margin:14px 0 4px; font-size:14px;}
+#v417M ul{margin:0; padding-left:0; list-style:none;}
+#v417M li{margin:3px 0; padding-left:20px; position:relative;}
+#v417M li:before{content:"☐"; position:absolute; left:0; color:#8C8279;}
+#v417M .src{display:inline-block; font-size:11px; background:#EEF4F7; color:#2F5568; border-radius:99px; padding:0 7px; margin-left:4px; font-weight:400;}
+#v417M .ft{font-size:12px; color:#8C8279; border-top:1px solid #F0EBE5; padding:9px 16px;}
+#v417M .chg{background:#FAF8F5; border-radius:8px; padding:8px 12px; margin:8px 0;}
+.v417ln{margin-top:8px; font-size:13px; padding:7px 11px; border-radius:8px; background:#EEF6EE; color:#2F6B3A; display:flex; align-items:center; gap:8px;}
+.v417ln.off{background:#F7F4EF; color:#6E655D;}
+.v417ln a{margin-left:auto; border:1px solid #D9CEC2; background:#fff; border-radius:6px; padding:1px 10px; color:#2B2622; font-size:12.5px; white-space:nowrap; cursor:pointer; text-decoration:none;}
+.v417log{border:1px solid #D9CEC2; background:#fff; border-radius:6px; padding:0 8px; font-size:12px; margin-left:6px; cursor:pointer; color:#2B2622; text-decoration:none;}
+</style>
+<script id="v417mail">
+/* ===== v417（11/19，Tim 372）：給輔導員的 Email，以及「測試信箱」（各頁同一份：職缺詳情頁、簽核收件匣、後臺管理）
+   輔導員不用登入系統（v297），一律寄 Email：
+   ① 人選接受 Offer → 「你是 ○○○ 的輔導員」＋報到前要準備的清單（照後臺通知規則「人選回覆了 Offer」的輔導員那一項，可以關掉）
+   ② 改派輔導員、報到安排調整 → 原本的、新的輔導員（原本就會寄，現在把信存下來）
+   ③ 報到前 3 天 → 新人輔導重點（原本就會寄，現在把信存下來；多「第一個月」）
+   原型不會真的寄信：每一封都存在 demo_outbox，職缺詳情頁「報到資訊」、後臺「發送紀錄」都可以〔看信〕。
+   時間記事情真的發生的那一刻（人選按接受、調整存檔、輔導重點寄出），不是有人打開頁面的時間；這個功能上線前的不補寄 ===== */
+(function(){
+  if(window.__v417) return; window.__v417 = true;
+  const KEY = "demo_outbox";
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, m => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[m]);
+  const p2 = n => String(n).padStart(2, "0");
+  const full = iso => { const d = new Date(iso); return isNaN(d) ? "時間沒記錄" : `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+  const WD = "日一二三四五六";
+  const dayTxt = s => { const m = String(s || "").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/); if(!m) return String(s || ""); const d = new Date(+m[1], +m[2] - 1, +m[3]); return `${m[1]}/${p2(m[2])}/${p2(m[3])}（${WD[d.getDay()]}）`; };
+  const md = s => { const m = String(s || "").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/); return m ? `${+m[2]}/${+m[3]}` : String(s || ""); };
+  // 職缺名稱、單位：這張職缺正在畫面上就讀畫面；不然從存著的任務、簽核資料找同一張單
+  const domReq = (c, id) => { try{ if(typeof currentReqNo !== "undefined" && String(c.reqNo) === String(currentReqNo)){ const t = ((document.getElementById(id) || {}).textContent || "").trim(); if(t) return t; } }catch(e){} return ""; };
+  const fromStore = (c, f) => { for(const k of ["demo_hire_packets", "demo_interview_eval_tasks", "demo_interview_decision_tasks", "demo_signed_archive"]){ const L = J(k, []); if(!Array.isArray(L)) continue; const x = L.find(y => y && String(y.reqNo) === String(c.reqNo) && y[f]); if(x) return String(x[f]); } return ""; };
+  const jobOf = c => domReq(c, "reqTitle") || fromStore(c, "reqTitle") || c.reqTitle || (c.onboarding && c.onboarding.title) || "";
+  const deptOf = c => domReq(c, "reqDept") || fromStore(c, "dept") || "";
+  const hrOf = c => domReq(c, "reqRecruiter") || fromStore(c, "recruiter") || "";
+  const placeOf = c => { let rep = "", work = ""; try{ rep = reportPlaceText(c); }catch(e){} try{ work = workPlaceName(c); }catch(e){} try{ if(work && typeof placeLine === "function") work = placeLine(work); }catch(e){} return { rep: rep === "同上班地點" ? (work || "同上班地點") : rep, work }; };
+  const all = () => { const L = J(KEY, []); return Array.isArray(L) ? L : []; };
+  window.v417Mails = cid => all().filter(m => m && String(m.cid) === String(cid)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  window.v417MailById = id => all().find(m => m && m.id === id) || null;
+  // 信的內容（寄出當下的樣子存起來）
+  function bodyOffer(c, to, lead){
+    const P = placeOf(c), hr = hrOf(c), dept = deptOf(c);
+    return `${E(to)} 你好：<br>${lead || `${E(c.name)} 已接受 Offer，你是他的輔導員。`}
+      <div class="kv"><span>職缺</span><span>${E(jobOf(c))}${dept ? `（${E(dept)}）` : ""}</span><span>報到日</span><span>${E(dayTxt(c.onboarding && c.onboarding.date))}</span>${P.rep ? `<span>報到地點</span><span>${E(P.rep)}</span>` : ""}${P.work ? `<span>上班地點</span><span>${E(P.work)}</span>` : ""}</div>
+      <h4>報到前請先準備</h4><ul><li>確認座位、電腦已經申請好（沒有的話請找負責 HR${hr ? " " + E(hr) : ""}）</li><li>確認系統帳號、門禁卡已經申請</li><li>想好第一週要讓他做的事，以及先看哪些文件</li><li>報到當天早上空出時間帶他</li></ul>
+      <div style="margin-top:8px">報到前 3 天，系統會再寄「新人輔導重點」給你（從面談整理的，告訴你他哪些地方要多帶、哪些可以早點放手）。</div>`;
+  }
+  function bodyChange(n, to){
+    const isOld = (n.changes || []).some(x => x.k === "輔導員" && x.from === to), isNew = (n.changes || []).some(x => x.k === "輔導員" && x.to === to);
+    const lead = isOld ? `${E(n.candidateName)} 的輔導員改成別人了，你不用再準備帶他。` : isNew ? `你是 ${E(n.candidateName)} 的新輔導員。` : `${E(n.candidateName)} 的報到安排有調整。`;
+    return `${E(to)} 你好：<br>${lead}<div class="chg">${(n.changes || []).map(x => `<div>${E(x.k)}：${E(x.from)} → <b>${E(x.to)}</b></div>`).join("")}</div>
+      ${isNew ? `<div>報到前 3 天，系統會寄「新人輔導重點」給你。</div>` : ""}`;
+  }
+  function bodyCoach(c, items, to){
+    const G = (typeof V895_GROUPS !== "undefined" ? V895_GROUPS : [["base", "報到第一週"]]);
+    const fromIv = { skill:1, do:1, give:1 };
+    const sec = G.map(([g, t]) => { const L = (items || []).filter(x => x && x.g === g); if(!L.length) return ""; return `<h4>${E(t)}${g === "base" || g === "month" ? "（每位新人都一樣）" : `<span class="src">面談</span>`}</h4><ul>${L.map(x => `<li>${E(x.k)}：${E(x.w)}</li>`).join("")}</ul>`; }).join("");
+    return `${E(c.name)}（${E(jobOf(c))}）將在 <b>${E(dayTxt(c.onboarding && c.onboarding.date))}</b> 報到。以下是從面談整理的帶人重點：${sec}`;
+  }
+  function push(m){ const L = all(); if(L.some(x => x.id === m.id)) return false; L.push(m); try{ localStorage.setItem(KEY, JSON.stringify(L.slice(-500))); }catch(e){ return false; } return true; }
+  function allowOffer(){ try{ if(typeof nrRule !== "function") return true; const r = nrRule("offerreply"); if(!r || r.on === false) return false; const ro = r.roles && r.roles.mentor; return !!(ro && ro.on); }catch(e){ return true; } }
+  window.v417Sync = function(){
+    try{ if(window.top !== window.self) return false; }catch(e){ return false; }   // 背景頁面不寄
+    let since = localStorage.getItem("demo_outbox_since");
+    if(!since){ since = new Date().toISOString(); try{ localStorage.setItem("demo_outbox_since", since); }catch(e){} }
+    const S = new Date(since).getTime(), ok = at => { const t = new Date(at).getTime(); return isFinite(t) && t >= S - 1000; };
+    let ch = false;
+    const L = J("demo_candidates", []) || [];
+    // ① 接受 Offer（要照後臺通知規則，只在有通知規則的頁面寄：職缺詳情頁、簽核收件匣、後臺；Offer 回覆頁只記開始時間）
+    if(typeof nrRule === "function") L.forEach(c => {
+      const r = c && c.offerResponse, to = c && c.onboarding && c.onboarding.mentor;
+      if(!r || r.type !== "accepted" || !r.respondedAt || !to || !ok(r.respondedAt)) return;
+      if(!allowOffer()) return;
+      if(push({ id:`acc_${c.id}_${r.respondedAt}`, kind:"offeraccept", ev:"offerreply", cid:c.id, cand:c.name, to, role:"輔導員", at:r.respondedAt,
+        subject:`你是 ${c.name} 的輔導員：${md(c.onboarding.date)} 報到`, html: bodyOffer(c, to), foot:`這封信不含薪資、面談分數和評語。有問題請找負責 HR${hrOf(c) ? " " + hrOf(c) : ""}。` })) ch = true;
+    });
+    // ② 報到安排調整／輔導員改了：只收 Email 的人
+    // v493（12/1，Tim 447）：新人輔導重點寄出那一則（sub＝sent）由下面③寄，這裡不再多寄一封「報到安排調整了」；之前多寄的那封拿掉
+    { const O = J(KEY, []); if(Array.isArray(O) && O.some(m => m && /^chg_coach_sent_/.test(String(m.id)))){ try{ localStorage.setItem(KEY, JSON.stringify(O.filter(m => !(m && /^chg_coach_sent_/.test(String(m.id)))))); ch = true; }catch(e){} } }
+    (J("demo_onboard_change_notices", []) || []).forEach(n => {
+      if(!n || !ok(n.at)) return;
+      if(n.nrKey === "coach" && n.sub === "sent") return;
+      const k = n.nrKey || (n.kind === "reissue" ? "reissue" : ((n.changes || []).length && (n.changes || []).every(x => x.k === "輔導員") ? "mentorchg" : "obchg"));
+      (n.emailOnly || []).forEach(to => {
+        const isOld = (n.changes || []).some(x => x.k === "輔導員" && x.from === to), isNew = (n.changes || []).some(x => x.k === "輔導員" && x.to === to);
+        // 新的輔導員：跟接受 Offer 那封一樣，附報到資訊和報到前要準備的清單
+        const c = isNew ? L.find(x => x && String(x.id) === String(n.candidateId)) : null;
+        const from = ((n.changes || []).find(x => x.k === "輔導員") || {}).from || "";
+        const html = c && c.onboarding && c.onboarding.date ? bodyOffer(c, to, `你是 ${E(c.name)} 的新輔導員${from && from !== "（未指派）" ? `（原本是 ${E(from)}）` : ""}。`) : bodyChange(n, to);
+        if(push({ id:`chg_${n.id}_${to}`, kind:k, ev:k, cid:n.candidateId, cand:n.candidateName, to, role: isOld ? "原本的輔導員" : isNew ? "新的輔導員" : "輔導員", at:n.at,
+          subject: isOld ? `${n.candidateName} 的輔導員改成別人了` : isNew ? `你是 ${n.candidateName} 的新輔導員${c && c.onboarding && c.onboarding.date ? `：${md(c.onboarding.date)} 報到` : ""}` : `${n.candidateName} 的報到安排調整了`, html, foot: isNew ? "這封信不含薪資、面談分數和評語，也不含調整原因。" : "只寫報到日、地點、輔導員，不含調整原因。" })) ch = true;
+      });
+    });
+    // ③ 新人輔導重點
+    L.forEach(c => {
+      const s = c && c.coach && c.coach.sent; if(!s || !s.to || !s.at || !ok(s.at)) return;
+      const items = s.items || (typeof v895MentorItems === "function" ? v895MentorItems(c) : []);
+      if(push({ id:`coach_${c.id}_${s.at}`, kind:"coach", ev:"coach", cid:c.id, cand:c.name, to:s.to, role:"輔導員", at:s.at,
+        subject:`${c.name} 新人輔導重點（${md(c.onboarding && c.onboarding.date)} 報到）`, html: bodyCoach(c, items, s.to), foot:"只寫怎麼帶，不含面談分數和評語。" })) ch = true;
+    });
+    return ch;
+  };
+  // 看信
+  window.v417MailOpen = function(id){
+    const m = v417MailById(id); if(!m) return;
+    let o = document.getElementById("v417M"); if(o) o.remove();
+    o = document.createElement("div"); o.id = "v417M"; o.setAttribute("data-nopid", "1"); o.setAttribute("data-v363no", "1");   // 信件畫面照收件人看到的樣子，不加系統的人名編號
+    o.innerHTML = `<div class="mw"><div class="tb">測試信箱（原型）：正式上線會真的寄出，這裡只是讓你看內容<button type="button" title="關閉" onclick="document.getElementById('v417M').remove()">×</button></div>
+      <div class="hd">收件人：<b>${E(m.to)}</b>（${E(m.role || "")}）　寄出：${E(full(m.at))}<div class="sj">${E(m.subject)}</div></div>
+      <div class="bd">${m.html}</div>${m.foot ? `<div class="ft">${E(m.foot)}</div>` : ""}</div>`;
+    o.addEventListener("click", e => { if(e.target === o) o.remove(); });
+    document.body.appendChild(o);
+  };
+  document.addEventListener("keydown", e => { if(e.key === "Escape"){ const o = document.getElementById("v417M"); if(o) o.remove(); } });
+  // 後臺「發送紀錄」：哪一列有信
+  window.v417MailFor = function(x){
+    if(!x || !x.who) return null;
+    const t = new Date(x.at).getTime();
+    return all().find(m => m.to === x.who && (m.ev === x.k || (x.k === "offerreply" && m.kind === "offeraccept")) && Math.abs(new Date(m.at).getTime() - t) < 2000) || null;
+  };
+  window.v417LogExtra = function(){   // 原本發送紀錄沒有的：接受 Offer 寄給輔導員、新人輔導重點
+    return all().filter(m => m.kind === "offeraccept" || m.kind === "coach").map(m => ({ at:m.at, k: m.kind === "offeraccept" ? "offerreply" : "coach", cand:m.cand, who:m.to, how:"email", st:"mail" }));
+  };
+  // 存人選資料之後、打開頁面時對一次
+  ["saveCandidates", "saveCandidatesShared"].forEach(n => {
+    if(typeof window[n] !== "function") return;
+    const f = window[n];
+    window[n] = function(){ const r = f.apply(this, arguments); setTimeout(() => { try{ v417Sync(); }catch(e){ console.warn("v417", e); } }, 0); return r; };
+  });
+  const boot = () => { try{ v417Sync(); }catch(e){ console.warn("v417", e); } };
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 400)); else setTimeout(boot, 400);
+})();
+</script>
+
+<script id="ch189js">
+/* CH-189（11/24，Tim 407）：暫停受理應徵（11/11 v348 那一個改名合併）——共用的一段，每個頁面各放一份、內容一樣，改一邊要每一份一起改
+   ・HR 在人才庫標記（原因＋具體事實＋期限，預設半年，後臺可改）；期限內他自己來應徵 → 系統直接遺珠（原因「之前評估不理想」，第 N 個工作天寄感謝信），
+     那張職缺的負責 HR 收件匣收到知會；主管不收任務
+   ・本人要求刪除資料後，指紋上留記號（含期限），期限內他再來一樣處理
+   ・提醒 HR 誰該標：同一個人 N 個月內被公司遺珠／不錄取 M 次（只算後臺勾的原因）→ 負責 HR 收件匣「要你處理」
+   ・只看結果：存人選資料、打開頁面時檢查一次；HR 重新啟用過的不再動 */
+(function(){
+  if(window.__ch189) return; window.__ch189 = true;
+  const KEY = "demo_candidates", MK = "demo_talent_meta", FPK = "demo_erase_fp", AK = "demo_norehire_alerts", CK = "demo_pause_apply_cfg", RK = "demo_pause_remind";
+  const _set = Storage.prototype.setItem;
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  let busy = false;
+  const W = (k, v) => { busy = true; try{ localStorage.setItem(k, JSON.stringify(v)); }finally{ busy = false; } };
+  const DEF_CODES = ["exp_mismatch","edu_mismatch","years_short","language","license","skill_gap","depth_gap","problem_solving","communication","test_fail","culture_fit","motivation","noshow","refcheck_bad","verify_fail"];
+  const CODE_LBL = { exp_mismatch:"工作經歷與職缺需求不符", edu_mismatch:"學歷／科系不符", years_short:"相關年資不足", over_qualified:"資歷高於職缺需求", language:"語言能力未達要求", license:"必要證照或資格不符",
+    skill_gap:"專業能力未達要求", depth_gap:"實務經驗深度不足", problem_solving:"問題解決／邏輯思考", communication:"溝通表達", test_fail:"測驗成績未達標準",
+    culture_fit:"團隊／文化適配度", motivation:"工作動機或穩定度疑慮", location:"工作地點／通勤考量", noshow:"面談未出席", refcheck_bad:"推薦人查核結果不佳", verify_fail:"學經歷查證不符", onboard_doc_fail:"報到文件或體檢不符" };
+  const cfg = () => { const c = Object.assign({ months:6, remindMonths:6, remindCount:3, codes:DEF_CODES.slice() }, J(CK, {}) || {}); if(!Array.isArray(c.codes)) c.codes = DEF_CODES.slice(); return c; };
+  const z = n => String(n).padStart(2, "0");
+  const iso = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+  const todayIso = () => iso(new Date());
+  const md = () => { const d = new Date(); return `${z(d.getMonth() + 1)}/${z(d.getDate())}`; };
+  const fmt = s => String(s || "").slice(0, 10).replace(/-/g, "/");
+  // 期限：月數（0＝不設期限）→ 到期日
+  function untilOf(from, months){ months = Number(months) || 0; if(!months) return ""; const d = new Date(String(from || todayIso()).slice(0, 10) + "T00:00:00"); d.setMonth(d.getMonth() + months); return iso(d); }
+  const active = x => !!(x && !x.off && (!x.until || String(x.until) >= todayIso()));
+  const em = c => (c && c.email && c.email !== "—") ? String(c.email).trim().toLowerCase() : "";
+  function metaOf(email){ if(!email) return null; const m = J(MK, {}) || {}; return m["e:" + email] || null; }
+  function flagOf(email){ const m = metaOf(email); return m && active(m.noRehire) ? m.noRehire : null; }
+  // 指紋（跟人才庫、後臺同一個公式）
+  function hh(s){ s = "demo-erase-salt|" + s; let a = 0x811c9dc5, b = 0x9e3779b9;
+    for(let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a ^= c; a = Math.imul(a, 16777619) >>> 0; b ^= c; b = Math.imul(b, 2246822519) >>> 0; b = ((b << 13) | (b >>> 19)) >>> 0; }
+    return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"); }
+  const nE = e => { e = String(e || "").trim().toLowerCase(); return e && e !== "—" && e.includes("@") ? e : ""; };
+  const nP = s => { let d = String(s || "").replace(/\D/g, ""); if(d.startsWith("886")) d = "0" + d.slice(3); return d.length >= 8 ? d : ""; };
+  function fpOf(email, phone){
+    const fe = nE(email) ? hh("e:" + nE(email)) : "", fp = nP(phone) ? hh("p:" + nP(phone)) : "";
+    return (J(FPK, []) || []).find(x => x && x.black && ((fe && x.e === fe) || (fp && x.p === fp)) && (!x.blackUntil || String(x.blackUntil) >= todayIso())) || null;
+  }
+  const appliedOf = c => String(c.appliedAt || ((c.stageLog || [])[0] || {}).enteredAt || "");
+  const titleOf = c => { try{ if(typeof window.v356TitleOf === "function") return window.v356TitleOf(c); }catch(e){} return (c.reqSnapshot || {}).reqTitle || c.reqNo || ""; };
+  const deptOf = c => { try{ if(typeof window.v356DeptOf === "function") return window.v356DeptOf(c); }catch(e){} return (c.reqSnapshot || {}).dept || ""; };
+  function recruiterOf(dept){
+    if(!dept || typeof resolveOrgAssignee !== "function") return [];
+    try{ const leaf = typeof normalizeDeptLeaf === "function" ? normalizeDeptLeaf(dept) : dept; const r = resolveOrgAssignee(leaf, ["recruiter"]); return ((r && r.people) || []).slice(0, 1); }catch(e){ return []; }
+  }
+  const TASK_KEYS = ["demo_hr_interview_tasks","demo_hire_decision_tasks","demo_hr_salary_range_tasks","demo_salary_manager_tasks","demo_salary_confirm_tasks","demo_hire_packets",
+    "demo_offer_amend_tasks","demo_interview_decision_tasks","demo_offer_send_tasks","demo_onboard_postpone_tasks","demo_resume_chase_tasks"];
+  // ---------- 期限內來應徵：系統直接遺珠 ----------
+  function closeOne(c, x, fp, alerts){
+    const at = new Date().toISOString(), until = x ? (x.until || "") : (fp.blackUntil || "");
+    const info = { reasonKind:"miss", reasonCodes:["past_eval"], reasonLabels:["之前評估不理想"], reasonCats:["fit"], reasonExtra:"", stageKey:"screen", stageLabel:"履歷評估", subState:"" };
+    if(!Array.isArray(c.decisionLog)) c.decisionLog = [];
+    c.decisionLog.push(Object.assign({ result:"missed", label:"遺珠", reason:"之前評估不理想", step:"履歷評估", by:"系統", at, ch189:true }, info));
+    c.endReason = Object.assign({}, info, { at, byCandidate:false, bySystem:true, ch189:true });
+    c.missReasons = ["之前評估不理想"]; c.missReasonCodes = ["past_eval"];
+    c.status = "missed"; c.updated = md();
+    c.note = `暫停受理應徵期間${until ? `（到 ${fmt(until)}）` : ""}來應徵，系統直接遺珠`;
+    if(Array.isArray(c.stageLog) && c.stageLog.length){ const l = c.stageLog[c.stageLog.length - 1]; if(l && (l.exitedAt === null || l.exitedAt === undefined)){ l.exitedAt = at; l.exitedBy = "系統"; } }
+    if(!Array.isArray(c.activityLog)) c.activityLog = [];
+    c.activityLog.push({ action:"ch189_paused", actor:"系統", comment: c.note, at: md() });
+    c.ch189 = { at, until, erased: !x };
+    TASK_KEYS.forEach(k => { const L = J(k, null); if(!Array.isArray(L)) return; const kept = L.filter(t => !t || t.candidateId !== c.id); if(kept.length !== L.length) W(k, kept); });
+    const dept = deptOf(c);
+    alerts.push({ key:"nr|" + c.id, cid:c.id, name:c.name, email: em(c), reqNo:c.reqNo, reqTitle: titleOf(c), dept, at: todayIso(), closedAt: at, until,
+      code: x ? x.code : "", fact: x ? (x.fact || "") : "", erased: !x, auto:true, notify: recruiterOf(dept), seen:{} });
+  }
+  function sweep(list){
+    if(!Array.isArray(list)) return false;
+    const alerts = []; let ch = false;
+    list.forEach(c => { try{
+      if(!c || c.status !== "active" || c.ch189 || Number(c.stage) > 0) return;
+      const e = em(c), x = flagOf(e), fp = x ? null : fpOf(c.email, c.phone);
+      if(!x && !fp) return;
+      const ap = appliedOf(c).slice(0, 10), from = String((x ? x.at : fp.at) || "").slice(0, 10);
+      if(ap && from && ap < from) return;   // 標記之前就在跑的不動（HR 標記時已知道）
+      closeOne(c, x, fp, alerts); ch = true;
+    }catch(err){ console.warn("ch189", err); } });
+    if(alerts.length){ const A = J(AK, []) || []; const ks = new Set(A.map(a => a && a.key)); alerts.forEach(a => { if(!ks.has(a.key)) A.push(a); }); W(AK, A); }
+    return ch;
+  }
+  // ---------- 提醒 HR 誰該標 ----------
+  function counted(c, since, codes){
+    if(!c || !["missed", "rejected"].includes(c.status) || c.ch189) return null;
+    const r = c.endReason || {}; if(r.byCandidate || r.reasonKind === "decline" || r.ch189) return null;
+    const at = String(r.at || ""); if(!at || at.slice(0, 10) < since) return null;
+    const ids = (r.reasonCodes || c.missReasonCodes || []).filter(id => codes.includes(id));
+    if(!ids.length) return null;
+    const d = (c.decisionLog || []).filter(l => l && ["missed", "rejected"].includes(l.result)).slice(-1)[0] || {};
+    return { cid:c.id, at, reqNo:c.reqNo, title: titleOf(c), stage: r.stageLabel || "", result: c.status === "rejected" ? "不錄取" : "遺珠", reason: ids.map(id => CODE_LBL[id] || id).join("、"), by: d.by || "", dept: deptOf(c) };
+  }
+  function remind(list){
+    if(!Array.isArray(list)) return false;
+    const c0 = cfg(), n = Math.max(1, Number(c0.remindCount) || 3), mo = Math.max(1, Number(c0.remindMonths) || 6);
+    const sd = new Date(); sd.setMonth(sd.getMonth() - mo); const since = iso(sd);
+    const by = {};
+    list.forEach(c => { const e = em(c); if(!e) return; const it = counted(c, since, c0.codes); if(!it) return; (by[e] = by[e] || { name:c.name, items:[] }).items.push(it); });
+    const R = J(RK, {}) || {}; let ch = false;
+    Object.keys(by).forEach(e => {
+      const g = by[e]; if(g.items.length < n) return;
+      if(flagOf(e)) return;
+      g.items.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      const last = g.items[g.items.length - 1], cur = R[e];
+      if(cur && cur.open){ if(cur.items.length !== g.items.length){ cur.items = g.items; ch = true; } return; }
+      if(cur && cur.dismissedAt && String(last.at) <= String(cur.dismissedAt)) return;   // 按過〔不用〕：之後又被刷才再提醒
+      if(cur && cur.doneAt && String(last.at) <= String(cur.doneAt)) return;
+      R[e] = { key:e, email:e, name:g.name, items:g.items, at:new Date().toISOString(), months:mo, count:n, open:true, dept:last.dept, notify: recruiterOf(last.dept), seen:{} };
+      ch = true;
+    });
+    // 已經標了的人：提醒收掉
+    Object.keys(R).forEach(e => { if(R[e] && R[e].open && flagOf(e)){ R[e].open = false; R[e].doneAt = new Date().toISOString(); ch = true; } });
+    if(ch) W(RK, R);
+    return ch;
+  }
+  window.ch189Cfg = cfg; window.ch189UntilOf = untilOf; window.ch189Active = active; window.ch189FlagOf = flagOf; window.ch189Fmt = fmt;
+  let timer = null;
+  function run(){
+    timer = null;
+    try{
+      const L = J(KEY, null); if(!Array.isArray(L)) return;
+      if(sweep(L)){ W(KEY, L); try{ const f = typeof window.ch189After === "function" ? window.ch189After : window.v356After; if(typeof f === "function") f(L); }catch(e){ console.warn("ch189 after", e); } }
+      remind(L);
+    }catch(e){ console.warn("ch189", e); }
+  }
+  window.ch189Run = run;
+  const _cur = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(k, v){
+    const r = _cur.apply(this, arguments);
+    if(!busy && this === localStorage && (k === KEY || k === MK) && !timer) timer = setTimeout(run, 0);
+    return r;
+  };
+  window.addEventListener("storage", e => { if((e.key === KEY || e.key === MK) && !timer) timer = setTimeout(run, 0); });
+  if(document.readyState === "complete") setTimeout(run, 350); else window.addEventListener("load", () => setTimeout(run, 350));
+})();
+</script>
+</body>
+</html>
