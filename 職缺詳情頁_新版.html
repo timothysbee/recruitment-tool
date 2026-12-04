@@ -36597,7 +36597,7 @@ if(typeof v911TfOpen === "function"){
       if(typeof currentDrawerId === "undefined" || currentDrawerId == null) return;
       const c = allC().find(x => x.id === currentDrawerId); if(!v1117Can(c)) return;
       const h = document.querySelector("#drawer .dhead2"); if(!h) return;
-      const b = `<button type="button" class="c129btn v1117btn" onclick="v1117Open(${JSON.stringify(c.id).replace(/"/g, "&quot;")})">改到另一個職缺</button>`;
+      const b = `<button type="button" class="c129btn v1117btn" onclick="v1117Open(${JSON.stringify(c.id).replace(/"/g, "&quot;")})">改派／推薦職缺</button>`;
       const all = h.querySelectorAll(".c129btn:not(.v1117btn)"), last = all[all.length - 1];
       if(last) last.insertAdjacentHTML("afterend", b); else { const sc = document.getElementById("dScoreCards"); if(sc) sc.insertAdjacentHTML("beforebegin", b); else h.insertAdjacentHTML("beforeend", b); }
     }catch(e){}
@@ -36614,7 +36614,7 @@ if(typeof v911TfOpen === "function"){
       if(!L.length || !ok){ if(box) box.remove(); return; }
       const anchor = [...document.querySelectorAll("div, h2, h3, span")].find(e => e.children.length === 0 && e.textContent.trim() === "依階段篩選");
       const card = anchor && (anchor.closest(".card, section") || anchor.parentElement); if(!card) return;
-      const html = `<div class="h">改到其他職缺的人選（${L.length}）</div>` + L.slice().reverse().map(m => `<div>・<b>${E(m.name)}</b> → ${E(m.to)} ${E(m.toTitle)}（${E(leaf(m.toDept))}）・${E(String(m.at).slice(0, 10))} ${E(m.by)}・原因：${E(m.why)}${m.recalled ? `・Offer 已收回${m.mailId ? `（<a onclick="v417MailOpen('${E(m.mailId)}')">看寄給應徵者的信</a>）` : ""}` : m.withdrew ? "・任用簽核已撤回" : ""}</div>`).join("");
+      const html = `<div class="h">改派到其他職缺的人選（${L.length}）</div>` + L.slice().reverse().map(m => `<div>・<b>${E(m.name)}</b> → ${E(m.to)} ${E(m.toTitle)}（${E(leaf(m.toDept))}）・${E(String(m.at).slice(0, 10))} ${E(m.by)}・原因：${E(m.why)}${m.recalled ? `・Offer 已收回${m.mailId ? `（<a onclick="v417MailOpen('${E(m.mailId)}')">看寄給應徵者的信</a>）` : ""}` : m.withdrew ? "・任用簽核已撤回" : ""}</div>`).join("");
       if(!box){ card.insertAdjacentHTML("beforebegin", `<div class="v1117moved" id="v1117moved"></div>`); box = document.getElementById("v1117moved"); }
       if(box.innerHTML !== html) box.innerHTML = html;
     }catch(e){}
@@ -36628,7 +36628,7 @@ if(typeof v911TfOpen === "function"){
     window.candidateDetailedEvents = function(c){
       const evs = r0.apply(this, arguments) || [];
       try{ (c && c.activityLog || []).forEach(e => { if(!e || e.action !== "req_moved") return; const t = new Date(e.ts || "").getTime(); if(!(t > 0)) return;
-          const d = e.detail || {}; evs.push({ t, label: "改到另一個職缺", who: e.actor || "", sub: E(String(e.comment || "")) + (d.mailId && typeof v417MailOpen === "function" ? ` <a style="color:#A6501E; cursor:pointer;" onclick="v417MailOpen('${E(d.mailId)}')">看信</a>` : ""), dateOnly:false }); });
+          const d = e.detail || {}; evs.push({ t, label: "改派到其他職缺", who: e.actor || "", sub: E(String(e.comment || "")) + (d.mailId && typeof v417MailOpen === "function" ? ` <a style="color:#A6501E; cursor:pointer;" onclick="v417MailOpen('${E(d.mailId)}')">看信</a>` : ""), dateOnly:false }); });
         evs.sort((a, b) => (a.t - b.t) || ((b.cls ? 1 : 0) - (a.cls ? 1 : 0))); }catch(err){}
       return evs;
     };
@@ -36673,7 +36673,7 @@ if(typeof v911TfOpen === "function"){
       if(typeof currentReqNo === "undefined" || String(currentReqNo) !== FROM) return;
       const a0 = document.getElementById("resetToScreening"); if(!a0) return;
       let a = document.getElementById("v1118add");
-      const html = has() ? `示範職缺 ${NO}（前端體驗課）已加` : `加一張同職務的示範職缺（試〔改到另一個職缺〕）`;
+      const html = has() ? `示範職缺 ${NO}（前端體驗課）已加` : `加一張同職務的示範職缺（試〔改派／推薦職缺〕）`;
       if(!a){ a0.insertAdjacentHTML("afterend", `　｜　<a href="javascript:void(0)" id="v1118add" style="color:#7A4A00; text-decoration:underline; font-weight:600;"></a>`); a = document.getElementById("v1118add"); a.addEventListener("click", add); }
       if(a.textContent !== html) a.textContent = html;
     }catch(e){}
@@ -40094,24 +40094,26 @@ window.C207 = (function(){
 #v518ov .lg{font-size:12.5px;color:#8C837C;border-top:1px dashed #E2D8CE;margin-top:14px;padding-top:8px;line-height:1.7}
 </style>
 <script id="v518ui">
-/* v518（12/3，Tim 488）：〔🔒 設為限閱〕／〔🔒 限閱名單〕視窗——只有 HR 能設；預設看得到的人：負責 HR、職缺負責主管（加上設定的人自己） */
+/* v518（12/3，Tim 488）：〔🔒 設為限閱〕／〔🔒 限閱名單〕視窗——只有 HR 能設；預設看得到的人：負責 HR、職缺負責主管（加上設定的人自己）
+   v1227（12/4，Tim）：誰能設、預設誰看得到改成照後臺「限閱人選」的設定（沒設過＝跟原本一樣） */
 (function(){
   const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const me = () => { try{ return currentIdentity(); }catch(e){ return localStorage.getItem("demo_current_identity") || ""; } };
   const memb = () => { try{ return JSON.parse(localStorage.getItem("demo_security_membership") || "[]") || []; }catch(e){ return []; } };
-  window.v518IsHR = function(){ const n = me(); return memb().some(m => m && m.person === n && ["recruiter","hr_lead","sysadmin"].includes(m.groupId)); };
+  const cfg = () => { try{ const c = JSON.parse(localStorage.getItem("demo_restrict_cfg") || "null"); if(c && Array.isArray(c.setters)) return Object.assign({ defHr:true, defOwner:true }, c); }catch(e){} return { setters:["recruiter","hr_lead","sysadmin"], defHr:true, defOwner:true }; };
+  window.v518IsHR = function(){ const n = me(), S = cfg().setters; return memb().some(m => m && m.person === n && S.includes(m.groupId)); };
   const roleOf = n => { const g = memb().filter(m => m && m.person === n).map(m => m.groupId); return g.includes("hr_lead") ? "HR 主管" : g.includes("recruiter") ? "HR" : g.includes("sysadmin") ? "系統管理員" : g.includes("manager") ? "主管" : g.includes("interviewer") ? "面談官" : ""; };
   const people = () => [...new Set(memb().map(m => m && m.person).filter(Boolean))].sort();
   const now = () => { const d = new Date(), p = x => String(x).padStart(2, "0"); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   function defaults(person){
     const v = [], roles = {}; const add = (n, r) => { if(n && !v.includes(n)){ v.push(n); roles[n] = r; } };
     add(me(), "設定的人");
-    (person.extra || []).forEach(x => add(x[0], x[1]));
+    (person.extra || []).filter(x => !((x[1] === "負責 HR" && !cfg().defHr) || (x[1] === "職缺負責主管" && !cfg().defOwner))).forEach(x => add(x[0], x[1]));
     (person.reqNos || []).forEach(no => {
       let r = null; try{ r = (JSON.parse(localStorage.getItem("demo_approved_reqs") || "[]") || []).find(x => x && String(x.no) === String(no)); }catch(e){}
       const dept = (r && r.dept) || "";
-      try{ ((resolveOrgAssignee(dept, ["recruiter"]) || {}).people || []).forEach(n => add(n, "負責 HR")); }catch(e){}
-      try{ if(r && Array.isArray(r.owners) && r.owners.length) r.owners.forEach(n => add(n, "職缺負責主管")); else ((resolveOrgAssignee(dept, ["manager"]) || {}).people || []).slice(0, 1).forEach(n => add(n, "職缺負責主管")); }catch(e){}
+      if(cfg().defHr) try{ ((resolveOrgAssignee(dept, ["recruiter"]) || {}).people || []).forEach(n => add(n, "負責 HR")); }catch(e){}
+      if(cfg().defOwner) try{ if(r && Array.isArray(r.owners) && r.owners.length) r.owners.forEach(n => add(n, "職缺負責主管")); else ((resolveOrgAssignee(dept, ["manager"]) || {}).people || []).slice(0, 1).forEach(n => add(n, "職缺負責主管")); }catch(e){}
     });
     return { v, roles };
   }
@@ -40132,7 +40134,7 @@ window.C207 = (function(){
       ${rule && (rule.log || []).length ? `<div class="lg">${rule.log.slice().reverse().map(l => `<div>${E(l.at)}　${E(l.by)}　${E(l.what)}</div>`).join("")}</div>` : ""}</div>`;
   }
   window.v518Open = function(person){
-    if(!v518IsHR()){ try{ showAlertModal("只有 HR 可以設定限閱", "沒有權限"); }catch(e){} return; }
+    if(!v518IsHR()){ try{ showAlertModal("你沒有設定限閱的權限", "沒有權限"); }catch(e){} return; }
     const rule = v518Rule(person), d = rule && rule.on ? { v:(rule.viewers || []).slice(), roles:{} } : defaults(person);
     ST = { person, rule, v:d.v, roles:d.roles, why:"" };
     let o = document.getElementById("v518ov"); if(!o){ o = document.createElement("div"); o.id = "v518ov"; o.addEventListener("click", e => { if(e.target === o) v518Close(); }); document.body.appendChild(o); }
@@ -40190,7 +40192,7 @@ window.C207 = (function(){
       if(!v518IsHR()) return;
       const h = document.querySelector("#drawer .dhead2"); if(!h) return;
       const b = `<button type="button" class="c129btn v518btn" onclick="v518OpenCur()">🔒 ${rule && rule.on ? "限閱名單" : "設為限閱"}</button>`;
-      const after = h.querySelector(".c132btn") || [...h.querySelectorAll("button")].find(x => /改到另一個職缺/.test(x.textContent));
+      const after = h.querySelector(".c132btn") || [...h.querySelectorAll("button")].find(x => /改派／推薦職缺|改到另一個職缺/.test(x.textContent));
       if(after) after.insertAdjacentHTML("afterend", b); else h.insertAdjacentHTML("beforeend", b);
     }catch(e){ console.warn("v518", e); }
   }
@@ -40836,6 +40838,623 @@ window.C211 = (function(){
     }
     return r;
   };
+})();
+</script>
+<style id="v525css">
+/* v525（12/4，Tim）：〔改到另一個職缺〕＋〔推薦到其他職缺〕合併成〔改派／推薦職缺〕 */
+.v525dlg{width:min(680px, calc((100vw - 32px) / var(--pz, 1))) !important; max-height:calc((100vh - 48px) / var(--pz, 1)) !important; padding:0 !important;}
+.v525dlg .dh{padding:18px 22px 12px; border-bottom:1px solid #F0E8DF;} .v525dlg h3{margin:0; font-size:17px;}
+.v525dlg .s{font-size:13px; color:#8A7F76; margin-top:4px;}
+.v525dlg .bd{padding:14px 22px 6px;}
+.v525lab{font-size:12.5px; color:#8A7F76; font-weight:600; margin:2px 0 8px;}
+.v525mode{display:flex; gap:10px; margin-bottom:14px;}
+.v525m{flex:1; border:1px solid #EAE2D8; border-radius:12px; padding:10px 12px; cursor:pointer; background:#fff;}
+.v525m.on{border-color:#C2672C; background:#FFF8F2; box-shadow:0 0 0 2px rgba(194,103,44,.12);}
+.v525m.off{cursor:not-allowed; background:#F7F4F0; color:#A59C94;}
+.v525m b{display:block; font-size:14px; margin-bottom:3px;} .v525m span{font-size:12.5px; color:#6E625A; line-height:1.55;} .v525m.off span{color:#A59C94;}
+.v525dlg .v406job .jm .df{color:#A6501E;}
+.v525dlg .v406job .iv{font-size:12px; margin-top:2px;} .v525dlg .v406job .iv.ok{color:#3D7A55;} .v525dlg .v406job .iv.no{color:#8A7F76;}
+.v525dlg .bt{display:flex; gap:8px; justify-content:flex-end; padding:12px 22px 18px; margin:0;}
+.v525tag{display:inline-block; margin-left:8px; font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px; background:#F3EEE8; color:#7A6A5C; vertical-align:middle;}
+</style>
+<script id="v525js">
+/* ===== v525（12/4，Tim）：〔改到另一個職缺〕＋〔推薦到其他職缺〕合併成一顆〔改派／推薦職缺〕
+   ・HR（含系統管理員）看到這顆；按下去先選「改派」或「推薦」，再選職缺
+   ・改派：不再限同職務、同職等——開放中、還缺人的職缺都能選（Tim：只有 HR 能做，選錯可以再改）；停在原本那一步
+     面談評估照舊跟著人選，在「測驗與面談評估」標「在原職缺時的評估」
+   ・推薦：跟原本〔推薦到其他職缺〕一樣（原職缺照常進行），只在履歷評估、安排面談時能選
+   ・主管照舊只有〔推薦到其他職缺〕；HR 名字旁的〔推薦到其他職缺〕收進這顆 ===== */
+(function(){
+  const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
+  const J = k => { try{ const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
+  const R = () => { try{ return loadReqsWithApproved() || {}; }catch(e){ return {}; } };
+  const raw = no => J("demo_approved_reqs").find(r => r && String(r.no) === String(no)) || {};
+  const leaf = d => String(d || "").split("／").pop();
+  const roleOf = no => { const r = R()[no] || {}, x = raw(no); return r.jobRole || x.jobRole || x.role || ""; };
+  const allC = () => (typeof candidates !== "undefined" && candidates) || [];
+  const em = x => { const e = String((x && x.email) || "").trim().toLowerCase(); return e && e !== "—" ? e : ""; };
+  const same = (a, b) => !!a && !!b && ((a.personId && a.personId === b.personId) || (em(a) && em(a) === em(b)));
+  const mgrsOf = no => { const x = raw(no); if(Array.isArray(x.owners) && x.owners.length) return x.owners.slice(); try{ const m = lookupDeptManager((R()[no] || {}).dept || ""); return m && !/未指定/.test(m) ? [m] : []; }catch(e){ return []; } };
+  const shortOf = no => { const r = R()[no] || {}; const t = Number(r.target) || 0; const got = J("demo_candidates").concat(allC()).filter((c, i, a) => c && String(c.reqNo) === String(no) && Number(c.stage) >= 5 && c.status !== "ended" && a.findIndex(y => y && y.id === c.id) === i).length; return t - got; };
+  const offerOut = c => Number(c.stage) >= 5 || !!c.offerDocsSentAt || /^offer_/.test(String(c.postOfferStatus || ""));
+  const pkOf = cid => J("demo_hire_packets").find(p => p && p.candidateId === cid) || null;
+  const ai = (c, no) => { try{ return typeof v406Ai === "function" ? v406Ai(c, no) : null; }catch(e){ return null; } };
+  // 改派：開放中、還缺人、不是這張、這個人在那邊沒有進行中的應徵（不限職務、職等）
+  window.v1117Targets = function(c){
+    const reqs = R(), fr = reqs[c.reqNo] || {}, role = roleOf(c.reqNo);
+    return Object.keys(reqs).filter(no => {
+      const r = reqs[no] || {}, st = r.status || "open";
+      if(String(no) === String(c.reqNo) || !(st === "open" || st === "due")) return false;
+      if(shortOf(no) <= 0) return false;
+      if(allC().some(x => String(x.reqNo) === String(no) && x.status === "active" && same(x, c))) return false;
+      return true;
+    }).map(no => { const r = reqs[no]; const mg = mgrsOf(no);
+      const iv = J("demo_interview_eval_tasks").filter(t => t && t.candidateId === c.id).some(t => mg.some(m => String(t.interviewerName || "").includes(m) || String(t.otherInterviewers || "").includes(m)));
+      const sameRole = !!role && roleOf(no) === role, sameGrade = String(r.grade || "") === String(fr.grade || "");
+      return { no, title: r.title || no, dept: leaf(r.dept), mgr: mg.join("、"), short: shortOf(no), iv, sameRole, sameGrade, grade: r.grade || "", sub: r.subJobFamily || "", ai: ai(c, no) }; });
+  };
+  const recOk = c => !!c && c.status === "active" && Number(c.stage) <= 1 && typeof v392Can === "function" && v392Can(c);
+  let st = { cid: null, mode: "move" };
+  const close = () => { const o = document.getElementById("v1117ov"); if(o) o.remove(); };
+  const score = t => (t.ai && !t.inc && t.ai.score) || 0;
+  function aiHtml(a){
+    if(!a) return `<div class="v406ai"><span class="w">這張職缺還沒有資格條件，AI 沒辦法比對</span></div>`;
+    if(a.inc) return `<div class="v406ai"><span class="v406sc" style="--c:#7E878C;">待補資料</span><span class="w">${E(a.conc)}</span></div>`;
+    const T = (typeof V152_TIER !== "undefined" && V152_TIER[a.score]) || { label:"", color:"#7E878C" };
+    return `<div class="v406ai"><span class="v406sc" style="--c:${T.color};">AI ${a.score}<small>${E(T.label)}</small></span><span class="w">${E(a.conc)}</span></div>`;
+  }
+  function card(t, mode, on){
+    const meta = mode === "move"
+      ? `負責主管 ${E(t.mgr || "—")}・尚缺 ${t.short} 位${t.sameRole && t.sameGrade ? "" : `・<span class="df">${!t.sameRole && !t.sameGrade ? "職務、職等" : !t.sameRole ? "職務" : "職等"}跟原本不同${t.grade && !t.sameGrade ? `（${E(t.grade)}）` : ""}</span>`}`
+      : `${E(t.dept)}${t.mgr ? `・主管 ${E(t.mgr)}` : ""}`;
+    const iv = mode === "move" ? `<div class="iv ${t.iv ? "ok" : "no"}">${t.iv ? `${E(t.mgr)} 參加過這位的面談` : `${E(t.mgr || "那邊的主管")} 沒有參加過這位的面談`}</div>` : "";
+    return `<div class="v406job${on ? " on" : ""}" data-no="${E(t.no)}" data-q="${E((t.title + " " + t.no + " " + t.dept + " " + (t.mgr || "") + " " + (t.sub || "")).toLowerCase())}" onclick="v525Pick(this)">
+      <span class="rd"></span><div><div class="jt">${E(t.title)}<span class="jn">${E(t.no)}${mode === "move" ? `・${E(t.dept)}` : ""}</span></div>
+      <div class="jm">${meta}</div>${iv}${aiHtml(t.ai)}</div></div>`;
+  }
+  function listHtml(c, mode){
+    let L;
+    if(mode === "move") L = v1117Targets(c).sort((a, b) => ((b.sameRole && b.sameGrade) - (a.sameRole && a.sameGrade)) || (score(b) - score(a)));
+    else { const reqs = R(); L = (typeof v392Targets === "function" ? v392Targets(c) : []).map(t => Object.assign({}, t, { sub: (reqs[t.no] || {}).subJobFamily || "", ai: ai(c, t.no) })).sort((a, b) => score(b) - score(a)); }
+    const top = t => score(t) >= 3 || (mode === "move" && t.sameRole && t.sameGrade);
+    const fit = L.filter(top), rest = L.filter(t => !top(t));
+    const pre = mode === "rec" ? (fit[0] || rest[0]) : (L.length === 1 ? L[0] : null);
+    if(!L.length) return { n: 0, html: `<div class="v1117warn">${mode === "move" ? "目前沒有其他開放中、還缺人的職缺可以改派。" : "目前沒有其他開放中的職缺可以推薦（或他在那些職缺已經有應徵、推薦）。"}</div>` };
+    return { n: L.length, pre, html: `<div class="v406list" id="v525List">
+      <div class="v406sec"><span>${mode === "move" ? "同職務同職等、AI 建議 3 分以上" : "可能適合"}（${fit.length}）</span><input class="v406q" placeholder="🔍 找職缺名稱、單位、主管" oninput="v406Find(this)"></div>
+      ${fit.length ? fit.map(t => card(t, mode, t === pre)).join("") : `<div class="v406none">沒有特別建議的職缺；下面全部開放中的職缺都可以選。</div>`}
+      ${rest.length ? `<div class="v406more" onclick="v406More(this)">${fit.length ? "▸" : "▾"} 其他開放中職缺（${rest.length}）</div><div class="v406rest"${fit.length ? " hidden" : ""}>${rest.map(t => card(t, mode, t === pre)).join("")}</div>` : ""}
+      </div>` };
+  }
+  window.v525Pick = function(el){
+    const box = el.closest(".v406list"); box.querySelectorAll(".v406job").forEach(x => x.classList.toggle("on", x === el));
+    const r = document.querySelector('#v1117ov input[name="v1117to"]'); if(r){ r.value = el.dataset.no; r.checked = true; }
+    const h = document.getElementById("v392DlNo"); if(h) h.value = el.dataset.no;
+  };
+  window.v525Mode = function(m){
+    const c = allC().find(x => x.id === st.cid); if(!c) return;
+    if(m === "rec" && !recOk(c)) return;
+    const why = document.getElementById(st.mode === "move" ? "v1117why" : "v392DlNote"); const keep = why ? why.value : "";
+    st.mode = m; paint(c);
+    const w2 = document.getElementById(m === "move" ? "v1117why" : "v392DlNote"); if(w2 && keep) w2.value = keep;
+  };
+  window.v525Rec = function(cid){
+    const no = (document.getElementById("v392DlNo") || {}).value || "";
+    if(!no){ showAlertModal("請選要推薦到哪一個職缺", "還沒填完"); return; }
+    const note = ((document.getElementById("v392DlNote") || {}).value || "").trim();
+    if(!note){ showAlertModal("請寫一句原因（對方主管會看到）", "還沒寫原因"); return; }
+    v392OpenOk(cid); close();
+  };
+  function paint(c){
+    const ov = document.getElementById("v1117ov"); if(!ov) return;
+    const fr = R()[c.reqNo] || {}, mode = st.mode, rok = recOk(c), oo = offerOut(c), pk = pkOf(c.id);
+    let stage = ""; try{ stage = (stageDisplayInfo(c) || {}).label || ""; }catch(e){}
+    const head = `<div class="dh"><h3>改派／推薦職缺</h3><div class="s">${E(c.name)}・目前在「${E(c.reqNo)} ${E(fr.title || "")}・${E(leaf(fr.dept))}」${stage ? `・停在「${E(stage)}」` : ""}</div></div>`;
+    const modes = `<div class="v525lab">① 要怎麼做</div><div class="v525mode">
+      <div class="v525m${mode === "move" ? " on" : ""}" data-m="move" onclick="v525Mode('move')"><b>改派</b><span>由新職缺接手，原職缺不再有他。停在原本那一步，面談評估跟著過去（標「在原職缺時的評估」）。</span></div>
+      <div class="v525m${mode === "rec" ? " on" : ""}${rok ? "" : " off"}" data-m="rec" onclick="v525Mode('rec')"><b>推薦</b><span>${rok ? "原職缺照常進行，對方主管看過後決定要不要聯繫。" : "面談已經開始，只能改派（推薦只在履歷評估、安排面談的時候）。"}</span></div></div>`;
+    const Lh = listHtml(c, mode);
+    let body = `<div class="v525lab">② 選職缺</div>${Lh.html}`;
+    if(mode === "move"){
+      body += `<input type="radio" name="v1117to" value="${E(Lh.pre ? Lh.pre.no : "")}"${Lh.pre ? " checked" : ""} hidden>`;
+      if(Lh.n){
+        body += `<div class="k">原因（必填，新職缺主管會看到）</div><textarea id="v1117why" rows="2" maxlength="200" placeholder="例如：原職缺已補滿，這位比較適合前端體驗課"></textarea>
+        ${oo ? `<div class="v1117warn">Offer 已經寄出${Number(c.stage) >= 5 ? "，應徵者已接受" : ""}。改派會<b>收回這份 Offer</b>：原本的 Offer 和回覆作廢（留在紀錄），回到「任用決定」，由新職缺的主管重新送出、從新的單位往上簽，最後重新寄 Offer。到職日、輔導員、報到地點帶過去當預設。系統會寄信告訴應徵者「原本的 Offer 已收回，新的 Offer 會再寄給您」。
+          <label style="display:flex; gap:8px; margin-top:8px; font-weight:700; cursor:pointer;"><input type="checkbox" id="v1117told"> 已經跟應徵者說明會改到另一個單位，Offer 會重新寄</label></div>` : ""}
+        ${!oo && pk ? `<div class="v1117warn">這位正在任用簽核中。改派會撤回這份任用簽核，回到「任用決定」，由新職缺的主管重新送出，從新的單位開始往上簽。</div>` : ""}
+        <div class="v1117nt">整筆搬過去：履歷、履歷評估、面談與面談評估、測驗、往來紀錄、階段歷程都跟著這位，日期不變；已經約好的面談照常。<br>
+          收件匣還沒做的事改到新的職缺（給職缺主管的改給新職缺的主管；面談評估照舊給面談官）。<br>
+          這張職缺把這位拿掉，不算遺珠也不算不錄取，照常繼續找人；報表只算新的那張。選錯了可以再按一次〔改派／推薦職缺〕改回來。<br>
+          通知兩張職缺的負責主管、負責 HR；${oo ? "應徵者會收到「Offer 已收回」的信。" : "應徵者不另外收到信。"}</div>`;
+      }
+    }else{
+      body += `<input type="hidden" id="v392DlNo" value="${E(Lh.pre ? Lh.pre.no : "")}">`;
+      if(Lh.n) body += `<div class="k">一句原因（對方主管會看到）</div><textarea id="v392DlNote" rows="2" maxlength="80" placeholder="例如：韌體不夠資深，但做過類比電路，電路那邊可以看看"></textarea>
+        <div class="v1117nt">這張職缺照常進行；對方主管、負責 HR 看過後決定要不要聯繫，應徵者現在不會收到通知。他們看得到這裡的履歷評估、面談評估；看不到期望待遇。</div>`;
+    }
+    const go = !Lh.n ? "" : mode === "move" ? `<button class="p" onclick="v1117Do(${JSON.stringify(c.id)})">確定改派</button>` : `<button class="p" onclick="v525Rec(${JSON.stringify(c.id)})">確定推薦</button>`;
+    ov.innerHTML = `<div class="v1117md v525dlg" role="dialog" aria-label="改派／推薦職缺">${head}<div class="bd">${modes}${body}</div>
+      <div class="bt"><button onclick="document.getElementById('v1117ov').remove()">${Lh.n ? "取消" : "知道了"}</button>${go}</div></div>`;
+  }
+  window.v1117Open = function(cid){
+    const c = allC().find(x => x.id === cid); if(!c) return;
+    close();
+    st = { cid, mode: "move" };
+    const ov = document.createElement("div"); ov.id = "v1117ov"; ov.className = "v1117ov";
+    ov.addEventListener("click", e => { if(e.target === ov) close(); });
+    document.body.appendChild(ov);
+    paint(c);
+  };
+  // 改派成功 → 記下當時已經有的評估，之後標「在原職缺時的評估」
+  const d0 = window.v1117Do;
+  if(typeof d0 === "function"){
+    window.v1117Do = function(cid){
+      const c = allC().find(x => x.id === cid); const from = c ? String(c.reqNo) : "";
+      let had = [];
+      try{ if(c){ if(c.interview) had.push("r1"); (typeof ivOpenedRounds === "function" ? ivOpenedRounds(c) : []).filter(n => n >= 2).forEach(n => had.push("r" + n));
+        if(c.hrInterview) had.push("hr"); if(c.compReview) had.push("grade"); } }catch(e){}
+      const r = d0.apply(this, arguments);
+      try{ if(c && String(c.reqNo) !== from){ const fr = R()[from] || {};
+        c.v525From = (c.v525From || []).concat([{ from, title: fr.title || "", dept: leaf(fr.dept), at: new Date().toISOString(), had }]);
+        saveCandidates(candidates); } }catch(e){}
+      return r;
+    };
+  }
+  // 「測驗與面談評估」：改派之前就有的評估，標在原職缺時的評估
+  const H3 = { hr: "HR 面談", grade: "職等與年資核定" };
+  window.v525EvalFrom = function(c, key){
+    const L = (c && c.v525From) || []; const m = L.find(x => (x.had || []).includes(key));
+    return m && String(m.from) !== String(c.reqNo) ? m : null;
+  };
+  if(typeof interviewEvalTabHtml === "function"){
+    const t0 = interviewEvalTabHtml;
+    interviewEvalTabHtml = window.interviewEvalTabHtml = function(c){
+      let h = t0.apply(this, arguments);
+      try{
+        if(c && (c.v525From || []).length && typeof h === "string"){
+          const tag = m => `<span class="v525tag">在原職缺時的評估・${E(m.from)} ${E(m.title)}（${E(m.dept)}）</span>`;
+          const keys = ["r1"].concat((typeof ivOpenedRounds === "function" ? ivOpenedRounds(c) : []).filter(n => n >= 2).map(n => "r" + n)).concat(["hr","grade"]);
+          keys.forEach(k => { const m = v525EvalFrom(c, k); if(!m) return;
+            const t = k === "r1" ? "主管面談・第一次" : /^r\d+$/.test(k) ? "主管面談・" + ivOrdinal(Number(k.slice(1))) : H3[k];
+            h = h.replace(`<h3>${t}</h3>`, `<h3>${t}${tag(m)}</h3>`); });
+        }
+      }catch(e){}
+      return h;
+    };
+  }
+  // HR 看得到〔改派／推薦職缺〕：名字旁的〔推薦到其他職缺〕收進這顆
+  function hideRec(){
+    try{
+      const c = (typeof currentDrawerId !== "undefined" && currentDrawerId != null) ? allC().find(x => x.id === currentDrawerId) : null;
+      const hr = !!c && typeof v1117Can === "function" && v1117Can(c);
+      document.querySelectorAll("button.linkbtn.v392lnk").forEach(b => { const want = hr ? "none" : ""; if(b.style.display !== want) b.style.display = want; });
+    }catch(e){}
+  }
+  try{ new MutationObserver(hideRec).observe(document.body, { childList:true, subtree:true }); }catch(e){}
+})();
+</script>
+<style id="v526css">
+/* v526（12/4，Tim）：主管履歷評估那顆〔推薦到其他職缺〕拿掉（隱藏、程式保留）；名額補滿清單裡的照舊 */
+button.linkbtn.v392lnk{display:none !important;}
+.mr-foot .v526foot{margin-right:auto; display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; cursor:pointer; background:#FBF7F1; border:1px solid #EADFD4; border-radius:10px; padding:8px 12px; color:#3A322C;}
+.mr-foot .v526foot input{width:16px; height:16px; margin:0; accent-color:#C2672C;}
+.mr-foot .v526foot:has(input:checked){border-color:#C2672C; background:#FFF8F2;}
+#v392End.v526moved > label.h{display:none;}
+.v526sec{margin-top:10px; padding-top:10px; border-top:1px dashed #EADFD4;}
+.v526sec:first-child{margin-top:0; padding-top:0; border-top:0;}
+.v526n{font-size:12.5px; color:#8A7F76; margin-top:6px;}
+</style>
+<script id="v526js">
+/* ===== v526（12/4，Tim）主管推薦到其他職缺、同一人兩張並跑
+   ① 主管履歷評估那顆〔推薦到其他職缺〕拿掉：主管要推薦，按〔遺珠〕時勾「同時推薦到其他職缺」；人要同時兩邊跑，由 HR 用〔改派／推薦職缺〕
+   ② 遺珠視窗：「同時推薦到其他職缺」搬到〔確認標記遺珠〕同一行；勾了捲到職缺清單，按鈕改成〔確認遺珠並推薦〕
+   ③ 「這位人選也在應徵」：面談官／協助評估人只看得到自己那幾位，也要找得到同一人在別張的應徵（只顯示職缺名稱、階段）
+   ④ 推薦還沒變成應徵前：人選上方「這位人選也被推薦到」＋進度（推薦中／已邀請本人／本人有意願／對方不用聯繫）
+   ⑤ 推薦的邀請文字：原本那張還在跑，寫「您目前應徵我們…」，不寫「您之前應徵」 ===== */
+(function(){
+  const E = s => (typeof extEscHtml === "function" ? extEscHtml(String(s == null ? "" : s)) : String(s == null ? "" : s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])));
+  const raw = () => { try{ if(typeof C205raw === "function"){ const L = C205raw(); if(Array.isArray(L) && L.length) return L; } }catch(e){} try{ return JSON.parse(localStorage.getItem("demo_candidates") || "[]") || []; }catch(e){ return []; } };
+  // ② 遺珠視窗
+  if(typeof openReasonModal === "function"){
+    const o0 = openReasonModal;
+    openReasonModal = window.openReasonModal = function(){
+      document.querySelectorAll(".mr-foot .v526foot").forEach(x => x.remove());
+      const ok0 = document.getElementById("missReasonOk"); if(ok0 && ok0.dataset.v526) { ok0.textContent = ok0.dataset.v526; delete ok0.dataset.v526; }
+      const r = o0.apply(this, arguments);
+      try{
+        const box = document.getElementById("v392End"), on = document.getElementById("v392EndOn"), ok = document.getElementById("missReasonOk");
+        if(box && on && ok && ok.parentElement){
+          const lab = on.closest("label");
+          const L = document.createElement("label"); L.className = "v526foot"; L.appendChild(on); L.appendChild(document.createTextNode(" 同時推薦到其他職缺"));
+          ok.parentElement.insertBefore(L, ok.parentElement.firstChild);
+          box.classList.add("v526moved"); box.hidden = !on.checked;
+          const orig = ok.textContent;
+          on.addEventListener("change", () => {
+            box.hidden = !on.checked;
+            if(on.checked){ ok.dataset.v526 = orig; ok.textContent = orig === "確認標記遺珠" ? "確認遺珠並推薦" : orig + "並推薦"; setTimeout(() => { try{ box.scrollIntoView({ behavior:"smooth", block:"start" }); }catch(e){} }, 30); }
+            else { ok.textContent = orig; delete ok.dataset.v526; }
+          });
+        }
+      }catch(e){ console.warn("v526", e); }
+      return r;
+    };
+  }
+  // ③ 也在別張職缺：用不過濾的資料找（只拿職缺名稱、階段）
+  if(typeof v992All === "function"){
+    const a0 = v992All;
+    v992All = window.v992All = function(){ const L = raw(); return L.length ? L : a0.apply(this, arguments); };
+  }
+  // ④ 也被推薦到
+  const pk = c => c && c.personId ? "p:" + c.personId : (c && c.email && c.email !== "—" ? "e:" + String(c.email).trim().toLowerCase() : "");
+  const days = iso => { const t = new Date(iso || "").getTime(); return t > 0 ? (Date.now() - t) / 864e5 : 999; };
+  const md = iso => { const d = new Date(iso || ""); return isNaN(d) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
+  window.v526Recs = function(c){
+    if(!c) return [];
+    let O = []; try{ O = (typeof orcLoad === "function" ? orcLoad() : []) || []; }catch(e){}
+    const k = pk(c), C = raw();
+    return O.filter(o => {
+      if(!o || String(o.reqNo) === String(c.reqNo)) return false;
+      const mine = (o.xfer && String(o.xfer.candId) === String(c.id)) || (k && ((o.personId && "p:" + o.personId === k) || (o.email && "e:" + String(o.email).trim().toLowerCase() === k)));
+      if(!mine) return false;
+      // 本人已經送出應徵、在那張變成應徵者 → 改由「這位人選也在應徵」顯示
+      if(C.some(x => x && x.id !== c.id && x.status === "active" && String(x.reqNo) === String(o.reqNo) && pk(x) === k)) return false;
+      return !!v526Tag(o);
+    });
+  };
+  window.v526Tag = function(o){
+    const mgr = String(o.recMgr || "").trim() || "對方主管";
+    if(o.status === "recommended") return `推薦中・等 ${mgr} 決定要不要聯繫`;
+    if(o.status === "pending") return o.invite && !o.invite.reply ? "已邀請本人・等回覆" : `${mgr} 聯繫中`;
+    if(o.status === "considering") return "本人還在考慮";
+    if(o.status === "accepted" && !o.converted) return "本人有意願・等送出應徵";
+    if(o.status === "rec_declined" && days(o.recDecision && o.recDecision.at) <= 7) return `${mgr} 決定不用聯繫`;
+    return "";
+  };
+  function paintRecs(){
+    try{
+      document.querySelectorAll("#v526rec").forEach(x => x.remove());
+      const c = (typeof candidates !== "undefined" ? candidates : []).find(x => x && x.id === currentDrawerId); if(!c) return;
+      const L = v526Recs(c); if(!L.length) return;
+      const rows = L.map(o => `<div class="v992r"><span class="v992s">${E(v526Tag(o))}</span><b>${E(o.reqTitle || o.reqNo)}</b></div>`).join("");
+      const by = [...new Set(L.map(o => `${o.by || ""} ${md(o.xfer ? o.xfer.at : o.at)}`.trim()))].join("、");
+      const sec = `<div class="v526sec" id="v526rec"><div class="v992h">這位人選也被推薦到</div>${rows}<div class="v526n">${E(by)} 推薦。對方決定聯繫後會邀請本人；本人送出應徵後，這裡會改成「也在應徵」。</div></div>`;
+      const box = document.getElementById("v992box");
+      if(box){ box.insertAdjacentHTML("beforeend", sec); return; }
+      const at = document.querySelector("#drawer #dResult") || document.querySelector("#drawer .dhead2"); if(!at) return;
+      at.insertAdjacentHTML("afterend", `<div id="v992box" class="v992box v526only">${sec}</div>`);
+    }catch(e){ console.warn("v526 recs", e); }
+  }
+  window.v526PaintRecs = paintRecs;
+  if(typeof openDrawer === "function"){
+    const d0 = openDrawer;
+    openDrawer = window.openDrawer = function(){ const r = d0.apply(this, arguments); paintRecs(); return r; };
+  }
+  // ⑤ 邀請文字
+  if(typeof ch42Draft === "function"){
+    const c0 = ch42Draft;
+    ch42Draft = window.ch42Draft = function(o){
+      try{
+        if(o && o.xfer && !o.xfer.ended){
+          const src = raw().find(x => x && String(x.id) === String(o.xfer.candId));
+          if(src && src.status === "active" && String(src.reqNo) === String(o.xfer.fromReqNo)){
+            const dept = String(o.dept || "").split("／").pop(), me = currentIdentity();
+            return `${o.name}您好，我是${dept ? dept + "的" : ""}${me}。您目前應徵我們「${o.xfer.fromTitle}」，同事看過您的資料，覺得您可能也適合「${o.reqTitle || ""}」。\n我看過您的資料，想邀請您也了解這個職缺。有興趣的話，請在應徵者首頁確認履歷後送出；原本「${o.xfer.fromTitle}」的應徵照常進行，我們會再跟您聯絡。`;
+          }
+        }
+      }catch(e){}
+      return c0.apply(this, arguments);
+    };
+  }
+})();
+</script>
+<style id="c218css">
+/* CH-218：人員與角色不再設職等範圍；退回可選「預計職等」 */
+#v1223GrWrap{display:none !important;}
+.c218hint{font-size:12.5px; color:#B4690E; line-height:1.6; margin:-2px 0 10px;}
+.c218nt{font-size:12px; color:#B4690E; line-height:1.6; margin:6px 2px 0;}
+</style>
+<script id="c218">
+/* CH-218（12/4，Tim 505）：幾職等交給誰，改在「核薪 › HR 給範圍」的「依條件換人」設定
+   ・條件多一種「職缺單位（含下層）」：例 研發事業群、職等 ≤ 12 → 程雅慧；研發事業群、職等 ≥ 13 → 葉書涵
+   ・人員與角色不再設職等範圍；昨天（v1223）設在那裡的會搬過來（研發 12 以下照 Tim 改成程雅慧）
+   ・派到誰，誰才看得到這位人選的薪資（招募人員、薪酬夥伴；人才庫看他應徵過的職缺，12/4 Tim）；核薪流程上被派到這位人選的人、負責這張職缺的 HR（HR 電訪、寄 Offer）也看得到
+     沒被派到的招募人員、薪酬夥伴看不到；HR 主管、主管照舊
+   ・一位人選第一次派給誰，之後都是他；職等被改到超出他負責的範圍，才換成符合的人
+   （這段 12 頁一模一樣） */
+(function(){
+  if(window.__c218) return; window.__c218 = true;
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const PAR = () => { try{ return ORG_PARENT || {}; }catch(e){ return {}; } };
+  const leaf = d => { let s = String(d || ""); try{ if(typeof normalizeDeptLeaf === "function") s = normalizeDeptLeaf(s) || s; }catch(e){} const p = s.split(/[／\/]/); return (p[p.length - 1] || "").trim() || s; };
+  const under = (d, anc) => { let c = leaf(d), g = 0; const P = PAR(); while(c && g++ < 14){ if(c === anc) return true; c = P[c]; } return false; };
+  const me = () => { try{ return currentIdentity(); }catch(e){ return ""; } };
+  const mem = () => { try{ return loadSecurityMembership() || []; }catch(e){ return []; } };
+  const isHrUnit = d => { try{ return typeof ch191IsHrUnitDept === "function" && !!ch191IsHrUnitDept(d); }catch(e){ return false; } };
+
+  // ---------- 條件「職缺單位（含下層）」 ----------
+  const orgNames = () => { let L = []; try{ if(typeof listSelectableOrgs === "function") L = (listSelectableOrgs() || []).map(o => typeof o === "string" ? o : (o && (o.name || o.org || o.value))).filter(Boolean).map(leaf); }catch(e){}
+    if(!L.length){ const P = PAR(); L = Object.keys(P).concat(Object.values(P)); } return [...new Set(L)]; };
+  try{ if(typeof BP_COND_FIELDS !== "undefined" && !BP_COND_FIELDS.unit){
+    const f = { label:"職缺單位（含下層）", kind:"pick", c218:true }; Object.defineProperty(f, "options", { get: orgNames, enumerable:true });
+    BP_COND_FIELDS.unit = f;
+    try{ if(Array.isArray(window.V522_FIELDS) && !V522_FIELDS.includes("unit")) V522_FIELDS.push("unit"); }catch(e){}
+  } }catch(e){}
+  const unitOk = (c, ctx) => { ctx = ctx || {}; const ds = [];
+    if(ctx.dept) ds.push(ctx.dept);
+    if(Array.isArray(ctx.items)) ctx.items.forEach(i => { if(i && (i.dept || i.unit)) ds.push(i.dept || i.unit); });
+    const hit = ds.some(d => under(d, c.value)); return c.op === "ne" ? (ds.length > 0 && !hit) : hit; };
+  if(typeof bpCondOk === "function"){ const _ok = bpCondOk;
+    bpCondOk = window.bpCondOk = function(c, ctx){ if(c && c.field === "unit") return unitOk(c, ctx); return _ok.apply(this, arguments); }; }
+  if(typeof bpCondText === "function"){ const _t = bpCondText;
+    bpCondText = window.bpCondText = function(c){ if(c && c.field === "unit") return `職缺單位${c.op === "ne" ? "不屬於" : "屬於"}${c.value}（含下層）`; return _t.apply(this, arguments); }; }
+  const condsOk = (conds, ctx) => (conds || []).every(c => {
+    if(c.field === "unit") return unitOk(c, ctx);
+    if(c.field === "grade"){ const g = Number(ctx.grade), v = Number(c.value); if(!g) return false; return c.op === "lte" ? g <= v : c.op === "eq" ? g === v : c.op === "ne" ? g !== v : g >= v; }
+    try{ if(typeof bpCondOk === "function") return bpCondOk(c, ctx); }catch(e){}
+    return false; });
+
+  // ---------- 設定：核薪 › HR 給範圍 的依條件換人 ----------
+  const CFG = "demo_comp_flow";
+  const rangeRules = () => { const x = J(CFG, null); return (x && x.range && Array.isArray(x.range.who)) ? x.range.who : []; };
+  const ruleOk = r => !!(r && (r.conds || []).length && r.to && (r.to.kind === "person" ? r.to.person : r.to.group));
+  const toPeople = (to, dept) => { try{ if(typeof v523ToPeople === "function") return v523ToPeople(to, dept) || []; }catch(e){}
+    if(!to) return []; if(to.kind === "person") return to.person ? [to.person] : [];
+    return [...new Set(mem().filter(m => m && m.groupId === to.group && (!m.scopeOrgName || under(dept, m.scopeOrgName))).map(m => m.person))]; };
+  const candOf = cid => { if(cid == null) return null; try{ const C = (typeof loadCandidatesShared === "function" ? loadCandidatesShared() : J("demo_candidates", [])) || []; return C.find(x => x && String(x.id) === String(cid)) || null; }catch(e){ return null; } };
+  const candGrade = c => c ? Number((c.onboarding && c.onboarding.grade) || (c.compReview && c.compReview.grade) || 0) || 0 : 0;
+  const ctxOf = (dept, g, cid) => { let x = { dept, grade:g };
+    try{ if(typeof v523Ctx === "function") x = v523Ctx(dept, g, cid); else if(typeof v522Ctx === "function"){ const c = candOf(cid); x = v522Ctx({ dept, grade:g, reqNo: c ? c.reqNo : undefined }); } }catch(e){}
+    x.dept = x.dept || dept; x.grade = g; return x; };
+  // 照依條件換人找人（第一條符合的）；沒有符合 → null
+  function ruleHit(dept, g, cid){
+    if(isHrUnit(dept)) return null;   // 人資單位自己的職缺照「薪資交給薪酬夥伴」
+    const R = rangeRules(), ctx = ctxOf(dept, g, cid);
+    for(let i = 0; i < R.length; i++){ if(ruleOk(R[i]) && condsOk(R[i].conds, ctx)){ const p = toPeople(R[i].to, dept); if(p.length) return { n: i + 1, people: p }; } }
+    return null;
+  }
+  // 這個人負責的範圍有沒有包含這位人選（依條件換人裡寫到他、而且條件符合；或預設的薪酬夥伴就是他）
+  function covers(p, dept, g, cid){
+    if(!p) return false;
+    const R = rangeRules(), ctx = ctxOf(dept, g, cid);
+    if(R.some(r => ruleOk(r) && condsOk(r.conds, ctx) && toPeople(r.to, dept).includes(p))) return true;
+    if(ruleHit(dept, g, cid)) return false;
+    try{ return _cpOf0(dept, g, null).name === p; }catch(e){ return false; }
+  }
+  // ---------- 搬家：人員與角色上的職等範圍 → 依條件換人（只做一次） ----------
+  function migrate(){
+    if(localStorage.getItem("demo_seed_c218")) return;
+    if(typeof v1133CompStored !== "function") return;   // 要等有核薪設定的頁面（後臺、簽核收件匣）來做
+    let M = []; try{ M = loadSecurityMembership() || []; }catch(e){}
+    const cps = M.filter(x => x && x.groupId === "comp_partner" && x.person && x.scopeOrgName);
+    if(cps.some(x => x.gradeMin != null || x.gradeMax != null)){
+      const depth = o => { let n = 0, c = o; const P = PAR(); while(c && n < 14){ c = P[c]; n++; } return n; };
+      const rows = cps.slice().sort((a, b) => depth(b.scopeOrgName) - depth(a.scopeOrgName) || ((b.gradeMin != null || b.gradeMax != null) - (a.gradeMin != null || a.gradeMax != null)));
+      const rules = rows.map(x => { const conds = [{ field:"unit", op:"eq", value:x.scopeOrgName }];
+        if(x.gradeMin != null) conds.push({ field:"grade", op:"gte", value:String(x.gradeMin) });
+        if(x.gradeMax != null) conds.push({ field:"grade", op:"lte", value:String(x.gradeMax) });
+        let who = x.person;
+        if(x.person === "吳佳穎" && x.scopeOrgName === "研發事業群 R&D" && x.gradeMax != null && x.gradeMin == null) who = "程雅慧";   // Tim 12/4：研發 12 以下改由程雅慧（研發事業群的招募人員）
+        return { conds, to:{ kind:"person", person: who }, c218:true }; });
+      const cfg = v1133CompStored(); cfg.range = Object.assign({}, cfg.range || {}); cfg.range.who = rules.concat((cfg.range.who || []).filter(r => !(r && r.c218)));
+      cfg.history = (cfg.history || []).concat([{ at: (() => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; })(), by:"系統", note:"人員與角色的職等範圍搬到「HR 給範圍 › 依條件換人」" }]).slice(-30);
+      localStorage.setItem(CFG, JSON.stringify(cfg));
+      // 改交給別人的那一筆（研發 12 以下的吳佳穎）：之後讀成員名單時拿掉
+      const moved = rows.filter((x, i) => rules[i].to.person !== x.person).map(x => x.person + "@" + x.scopeOrgName);
+      localStorage.setItem("demo_c218_moved", JSON.stringify(moved));
+      // 成員名單還沒存過時存一份（示範的葉書涵原本只在畫面上補，頁面一打開檢查權限時找不到她）
+      try{ if(!Array.isArray(J("demo_security_membership", null))) localStorage.setItem("demo_security_membership", JSON.stringify(M.map(x => { const y = Object.assign({}, x); if(y.groupId === "comp_partner"){ delete y.gradeMin; delete y.gradeMax; } return y; }))); }catch(e){}
+    }
+    localStorage.setItem("demo_seed_c218", "1");
+  }
+  // 搬完以後，人員與角色上的薪酬夥伴不再帶職等範圍
+  if(typeof loadSecurityMembership === "function"){ const _m = loadSecurityMembership;
+    loadSecurityMembership = window.loadSecurityMembership = function(){ const m = _m.apply(this, arguments);
+      if(!Array.isArray(m) || !localStorage.getItem("demo_seed_c218")) return m;
+      const mv = J("demo_c218_moved", []) || [];
+      const m2 = mv.length ? m.filter(x => !(x && x.groupId === "comp_partner" && mv.includes(x.person + "@" + x.scopeOrgName))) : m;
+      if(!m2.some(x => x && x.groupId === "comp_partner" && (x.gradeMin != null || x.gradeMax != null))) return m2;
+      return m2.map(x => (x && x.groupId === "comp_partner" && (x.gradeMin != null || x.gradeMax != null)) ? (y => { delete y.gradeMin; delete y.gradeMax; return y; })(Object.assign({}, x)) : x); };
+  }
+  try{ migrate(); }catch(e){ console.warn("c218 migrate", e); }
+
+  // ---------- 誰給範圍：依條件換人優先，沒有符合照預設（薪酬夥伴照組織往上找）；第一次派給誰之後都是他 ----------
+  const _cpOf0 = window.v1222CpOf;
+  const PIN = "demo_cp_pin";
+  const setPin = (cid, name) => { try{ const p = J(PIN, {}) || {}; p[cid] = name; localStorage.setItem(PIN, JSON.stringify(p)); }catch(e){} };
+  function fresh(dept, g, cid){
+    const h = ruleHit(dept, g, cid);
+    if(h) return { name: h.people[0], cp:true, org:"", grade:g, rule:h.n };
+    const d = _cpOf0 ? _cpOf0(dept, g, null) : { name:"", cp:false, org:"" }; return Object.assign({}, d, { grade:g });
+  }
+  if(typeof _cpOf0 === "function"){
+    window.v1222CpOf = function(dept, grade, cid){
+      let g = Number(grade) || 0; const c = candOf(cid); if(!(g > 0) && c) g = candGrade(c);
+      const pin = cid != null ? (J(PIN, {}) || {})[cid] : null;
+      if(pin){
+        if(!(g > 0) || covers(pin, dept, g, cid)) return { name:pin, cp:true, org:"", pinned:true, grade:g };
+        const f = fresh(dept, g, cid); if(f.name && f.cp){ setPin(cid, f.name); return Object.assign(f, { repinned:pin }); }
+        return f;
+      }
+      return fresh(dept, g, cid);
+    };
+    // 任務上寫「薪酬夥伴」還是「招募人員」：照這個人的角色
+    window.v1222HrLabel = function(t){
+      try{ if(!t || !t.hrName) return "負責HR"; const M = mem(), n = t.hrName;
+        if(M.some(x => x && x.person === n && x.groupId === "comp_partner")) return "薪酬夥伴";
+        const c = window.v1222CpOf(t.dept || "", null, t.candidateId);
+        if(c && c.name === n && M.some(x => x && x.person === n && x.groupId === "recruiter")) return "招募人員";
+      }catch(e){}
+      return "負責HR";
+    };
+  }
+  // 核薪各關：給範圍照上面（含第一次派誰之後都是他）
+  if(typeof v1133CompWho === "function"){ const _w = v1133CompWho;
+    v1133CompWho = window.v1133CompWho = function(dept, grade, hrDefault, cid){
+      const W = _w.apply(this, arguments);
+      try{
+        if(W && !W.v523HrUnit && !isHrUnit(dept) && typeof window.v1222CpOf === "function"){
+          let mode = "cp"; try{ mode = (v1133Cfg().range || {}).mode || "cp"; }catch(e){}
+          const g = Number(grade) || 0, h = ruleHit(dept, g || candGrade(candOf(cid)), cid);
+          if(mode === "cp" || h || (cid != null && (J(PIN, {}) || {})[cid])){
+            const r = window.v1222CpOf(dept, grade, cid);
+            if(r && r.name){ const same = W.call === W.hr; W.hr = r.name; if(h) W.hrHit = h.n; if(same) W.call = W.hr;
+              if(cid != null && g > 0 && !(J(PIN, {}) || {})[cid]) setPin(cid, r.name); }
+          }
+        }
+      }catch(e){ console.warn("c218", e); }
+      return W;
+    };
+  }
+
+  // ---------- 看得到薪資：派到誰誰才看得到（招募人員、薪酬夥伴） ----------
+  function involved(n, cid){
+    if(cid == null || !n) return false;
+    const clean = s => String(s || "").replace(/（.*?）|\(.*?\)/g, "").trim();
+    try{ if((J("demo_hire_packets", []) || []).some(p => p && String(p.candidateId) === String(cid) && (p.chain || []).some(st => ((st && st.people) || []).concat((st && st.who) || []).some(x => clean(x) === n)))) return true; }catch(e){}
+    try{ if(["demo_hr_salary_range_tasks", "demo_salary_confirm_tasks"].some(k => (J(k, []) || []).some(t => t && String(t.candidateId) === String(cid) && t.hrName === n))) return true; }catch(e){}
+    return false;
+  }
+  function deptOfCand(c){ if(!c) return ""; const s = c.reqSnapshot || {}; if(s.dept) return s.dept;
+    try{ if(typeof reqInfoForCandidate === "function"){ const r = reqInfoForCandidate(c); if(r && r.dept) return r.dept; } }catch(e){}
+    try{ if(typeof loadReqsWithApproved === "function"){ const r = loadReqsWithApproved()[c.reqNo]; if(r && r.dept) return r.dept; } }catch(e){}
+    try{ const r = (J("demo_approved_reqs", []) || []).find(x => x && x.no === c.reqNo); if(r) return r.dept || ""; }catch(e){}
+    try{ if(typeof ch191DeptOfReq === "function") return ch191DeptOfReq(c.reqNo) || ""; }catch(e){}
+    return ""; }
+  // 負責這張職缺的 HR（HR 電訪、寄 Offer 的人）：照組織往上找第一個有招募人員的單位
+  function jobHr(n, dept, rec){
+    if(!n) return false; if(rec && rec === n) return true; if(!dept) return false;
+    try{ if(typeof resolveOrgAssignee === "function"){ const r = resolveOrgAssignee(leaf(dept), ["recruiter"]); return !!(r && (r.people || []).includes(n)); } }catch(e){}
+    let c = leaf(dept), g = 0; const P = PAR(), M = mem();
+    while(c && g++ < 14){ const ps = M.filter(x => x && x.groupId === "recruiter" && x.scopeOrgName === c).map(x => x.person); if(ps.length) return ps.includes(n); c = P[c]; }
+    return false;
+  }
+  // 沒有特定人選（整張職缺）時：他負責的範圍裡有這個單位就算
+  function mine(n, dept){
+    const R = rangeRules();
+    if(R.some(r => ruleOk(r) && toPeople(r.to, dept || "").includes(n) && (r.conds || []).every(c => c.field !== "unit" || !dept || unitOk(c, { dept })))) return true;
+    if(dept){ try{ const d = _cpOf0 ? _cpOf0(dept, 0, null) : null; if(d && d.cp && d.name === n && !ruleHit(dept, 0, null)) return true; }catch(e){} }
+    else if(mem().some(x => x && x.person === n && x.groupId === "comp_partner")) return true;
+    return false;
+  }
+  window.c218CanSeeComp = function(n, cid, dept, rec){
+    const c = candOf(cid); const d = dept || deptOfCand(c);
+    if(jobHr(n, d, rec)) return true;
+    if(c){ if(involved(n, cid)) return true; const g = candGrade(c);
+      if(g > 0 || (J(PIN, {}) || {})[cid]) return window.v1222CpOf(d, g, cid).name === n;
+      return mine(n, d); }
+    return mine(n, d);
+  };
+  if(typeof dpGroupAllows === "function"){ const _ga = dpGroupAllows;
+    dpGroupAllows = window.dpGroupAllows = function(g, cat, mode, ctx, cfg, who){
+      if(!(cat === "comp" && g && (g.id === "recruiter" || g.id === "comp_partner"))) return _ga.apply(this, arguments);
+      try{
+        const gr = cfg && cfg.grants && cfg.grants[g.id] && cfg.grants[g.id].comp;
+        if(!gr || ((typeof DP_LEVELS !== "undefined" ? DP_LEVELS[gr.level] : 0) || 0) < (mode === "edit" ? 2 : 1)) return false;
+        const cid = (ctx && ctx.cid != null) ? ctx.cid : window.__c218Cid;
+        let d = (ctx && ctx.dept) || ""; if(!d){ try{ d = ch191CtxDept(ctx); }catch(e){} }
+        if(cid == null && !d){
+          // 人才庫打開某個人：他應徵過的職缺裡，有任何一筆派給我（或我是那張職缺的負責 HR）才看得到；沒應徵過任何職缺＝沒派給誰
+          const pid = window.__c218PoolId;
+          if(pid != null && typeof allPool === "function" && typeof v3Candidate === "function"){
+            const pp = (allPool() || []).find(x => x && String(x.id) === String(pid)); if(!pp) return false;
+            const n = who || me(); return (v3Candidate(pp) || []).some(c => c && window.c218CanSeeComp(n, c.id));
+          }
+          return _ga.apply(this, arguments);   // 不知道是哪張職缺、哪位人選：照原本
+        }
+        return window.c218CanSeeComp(who || me(), cid, d, ctx && ctx.recruiter);
+      }catch(e){ return _ga.apply(this, arguments); }
+    };
+  }
+  // 簽核收件匣：打開某位人選時帶上是哪位人選、哪個單位
+  if(typeof dpCtxForCandidate === "function"){ const _cx = dpCtxForCandidate;
+    dpCtxForCandidate = window.dpCtxForCandidate = function(cid, t){ const x = _cx.apply(this, arguments) || {};
+      try{ x.cid = cid; if(!x.dept){ const c = candOf(cid); x.dept = (t && t.dept) || deptOfCand(c) || ""; } }catch(e){} return x; };
+  }
+  // 職缺詳情頁：每位人選分開判斷
+  if(typeof canViewSalaryForCandidate === "function"){ const _cs = canViewSalaryForCandidate;
+    canViewSalaryForCandidate = window.canViewSalaryForCandidate = function(c){ const prev = window.__c218Cid; window.__c218Cid = c && c.id;
+      try{ return _cs.apply(this, arguments); } finally { window.__c218Cid = prev; } };
+  }
+
+  // 人才庫：記下現在打開的是哪個人（關掉就清掉）
+  if(typeof openDrawer === "function" && typeof v3Candidate === "function"){ const _od = openDrawer;
+    openDrawer = window.openDrawer = function(id){ window.__c218PoolId = id; return _od.apply(this, arguments); };
+    if(typeof closeDrawer === "function"){ const _cd = closeDrawer; closeDrawer = window.closeDrawer = function(){ window.__c218PoolId = null; return _cd.apply(this, arguments); }; }
+  }
+  // ---------- 退回可以選「預計職等」（回到任用決定改） ----------
+  const gradeBox = name => `<label class="c218g"><input type="checkbox" name="${name}" value="plan" data-c218="grade"><span>預計職等<small>→ ${(() => { try{ return document.querySelector('.v1049pk label small') ? document.querySelector('.v1049pk label small').textContent.replace(/^→\s*/, "") : "主管（任用決定）"; }catch(e){ return "主管（任用決定）"; } })()}</small></span></label>`;
+  const NOTE = `<div class="c218nt">改了職等：從「HR 給範圍」重新來；新的職等超出原本給範圍的人負責的範圍，就改交給符合的人，原本的人之後看不到這位人選的薪資。</div>`;
+  function addGrade(root, name){
+    try{ const pk = root && root.querySelector(".v1049pk"); if(!pk || pk.querySelector('[data-c218="grade"]')) return;
+      const plan = [...pk.querySelectorAll("label")].find(l => (l.querySelector("input") || {}).value === "plan");
+      const who = plan ? ((plan.querySelector("small") || {}).textContent || "").replace(/^→\s*/, "") : "主管（任用決定）";
+      const box = document.createElement("label"); box.className = "c218g";
+      box.innerHTML = `<input type="checkbox" name="${name}" value="plan" data-c218="grade"><span>預計職等<small>→ ${who}</small></span>`;
+      if(plan) plan.after(box); else pk.appendChild(box);
+      pk.insertAdjacentHTML("afterend", NOTE);
+    }catch(e){}
+  }
+  void gradeBox;
+  if(typeof window.v807Return === "function"){ const _r = window.v807Return;
+    window.v807Return = function(cid){ const r = _r.apply(this, arguments); addGrade(document.getElementById("v807ov"), "v807to"); return r; };
+    const _d = window.v807DoReturn;
+    if(typeof _d === "function") window.v807DoReturn = function(cid){
+      const g = !!document.querySelector('#v807ov input[data-c218="grade"]:checked');
+      const r = _d.apply(this, arguments);
+      if(g){ try{ const C = loadCandidatesShared() || [], c = C.find(x => x && x.id === cid); if(c && c.v1049Stash){ c.c218Grade = true; saveCandidatesShared(C); } }catch(e){} }
+      return r; };
+  }
+  if(typeof window.v1049PickHtml === "function"){ const _p = window.v1049PickHtml;
+    window.v1049PickHtml = function(opts, name){ const h = _p.apply(this, arguments);
+      try{ const box = document.createElement("div"); box.innerHTML = h; addGrade(box, name); return box.innerHTML; }catch(e){ return h; } };
+  }
+  // 任用決定：退回要改職等時，畫面寫出來
+  if(typeof hireDecisionFormHtml === "function"){ const _hf = hireDecisionFormHtml;
+    hireDecisionFormHtml = window.hireDecisionFormHtml = function(c){ let h = _hf.apply(this, arguments);
+      try{ if(c && c.c218Grade && c.v1049Stash) h = h.replace(/(<div class="v1049nt"[^>]*>)要改：/, "$1要改：預計職等、"); }catch(e){}
+      return h; };
+  }
+  // 重新送出：職等改了 → 給範圍的人照新的職等（超出原本那位負責的範圍才換人），從「HR 給範圍」重新來
+  if(typeof hireDecisionConfirmHire === "function"){ const _hc = hireDecisionConfirmHire;
+    hireDecisionConfirmHire = window.hireDecisionConfirmHire = function(cid){
+      let before = null; try{ const c0 = (loadCandidatesShared() || []).find(x => x && x.id === cid); if(c0 && c0.v1049Stash && c0.v1049Stash.v1049) before = { g: String(c0.v1049Stash.v1049.origGrade || ""), R: c0.v1049Stash.v1049.R }; }catch(e){}
+      const r = _hc.apply(this, arguments);
+      if(before){ try{ c218AfterResume(cid, before); }catch(e){ console.warn("c218", e); } }
+      return r; };
+  }
+  function c218AfterResume(cid, before){
+    const C = loadCandidatesShared() || [], c = C.find(x => x && x.id === cid); if(!c || c.v1049Stash) return;   // 還沒真的送出
+    delete c.c218Grade;
+    const g = String((c.compReview && c.compReview.grade) || "");
+    const P = loadHirePackets(), p = P.find(x => x && x.candidateId === cid);
+    if(!p || !g || g === before.g){ saveCandidatesShared(C); return; }
+    const ch = p.chain || [], hi = ch.findIndex(s => s && s.v807 === "hrrange"), si = ch.findIndex(s => s && s.v807 === "salary");
+    if(hi < 0){ saveCandidatesShared(C); return; }
+    const dept = p.dept || (p.v807T || {}).dept || deptOfCand(c);
+    const old = (ch[hi].who || [])[0] || "", who = window.v1222CpOf(dept, Number(g), cid).name || old;
+    ch[hi].who = [who]; ch[hi].label = `HR 給範圍：${who}`;
+    if(ch[hi + 0] && old !== who){ try{ const cfg = (typeof v1133Cfg === "function") ? v1133Cfg() : null; const call = ch.find(s => s && s.v807 === "hrconfirm"); if(cfg && cfg.call && cfg.call.mode === "same" && call && (call.who || [])[0] === old){ call.who = [who]; call.label = `HR 電訪人選：${who}`; } }catch(e){} }
+    const cur = p.currentStep || 0;
+    if(cur > hi){   // 已經走過給範圍：回到給範圍重新來，之後再核定金額
+      p.currentStep = hi;
+      if(p.v1049){ p.v1049.queue = ["range"].concat(si > hi ? ["amount"] : []); }
+      else p.v1049 = { R: cur, rKey: (ch[cur] || {}).key || "", rLabel: (ch[cur] || {}).label || "", rWho:"", items:["plan"], queue: ["range"].concat(si > hi ? ["amount"] : []), by: me(), at:"", reason:"改了預計職等", mode:"sendback", origAmount: c.offerAmount != null ? c.offerAmount : null, origGrade: before.g, resign:true };
+      try{ saveSalaryManagerTasks(loadSalaryManagerTasks().filter(x => x.candidateId !== cid)); }catch(e){}
+      try{ saveSalaryConfirmTasks(loadSalaryConfirmTasks().filter(x => x.candidateId !== cid)); }catch(e){}
+      try{ saveHrSalaryRangeTasks(loadHrSalaryRangeTasks().filter(x => x.candidateId !== cid)); }catch(e){}
+      saveHirePackets(P); saveCandidatesShared(C);
+      const P2 = loadHirePackets(), p2 = P2.find(x => x && x.candidateId === cid), C2 = loadCandidatesShared() || [], c2 = C2.find(x => x && x.id === cid);
+      if(typeof window.v807Park === "function"){ window.v807Park(p2, c2, "hrrange"); }
+      (p2.history = p2.history || []).push({ action:"resubmit", actor: me(), comment: `預計職等 ${before.g} → ${g}，從「HR 給範圍」重新來（${who}）`, gateLabel:"任用決定", at: (() => { const d = new Date(), q = n => String(n).padStart(2, "0"); return `${d.getFullYear()}/${q(d.getMonth() + 1)}/${q(d.getDate())} ${q(d.getHours())}:${q(d.getMinutes())}`; })() });
+      saveHirePackets(P2); saveCandidatesShared(C2);
+    } else {
+      saveHirePackets(P);
+      const T = loadHrSalaryRangeTasks(); let ch2 = false; T.forEach(t => { if(t && t.candidateId === cid && t.hrName !== who){ t.hrName = who; ch2 = true; } }); if(ch2) saveHrSalaryRangeTasks(T);
+      if(c.note && old && old !== who) c.note = c.note.replace(old, who);
+      saveCandidatesShared(C);
+    }
+    try{ renderInbox(); }catch(e){}
+  }
 })();
 </script>
 </body>

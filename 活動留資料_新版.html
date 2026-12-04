@@ -453,7 +453,7 @@ details{margin-top:6px}summary{color:var(--accd);font-size:12.5px;cursor:pointer
       + '<select id="f_gradM" onchange="v449Live()" class="' + bad("grad") + '"><option value="">月</option>' + [1,2,3,4,5,6,7,8,9,10,11,12].map(function(m){ var mm = String(m).padStart(2, "0"); return '<option value="' + mm + '"' + (S.gradM === mm ? " selected" : "") + '>' + m + ' 月</option>'; }).join("") + '</select></div>' + errOf("grad") + '<div class="hint">已經畢業的，選畢業的年月。</div></div>'
     + '<div class="f"><label>想找<em>*</em></label><div class="seg">' + ["正職","實習","都可以"].map(function(w){ return '<button type="button" class="' + (S.want === w ? "on" : "") + '" onclick="v449Want(\'' + w + '\')">' + w + '</button>'; }).join("") + '</div>' + errOf("want") + '</div>'
     + '<div class="f"><label>是不是研發替代役人選？</label><select id="f_rdss"><option value="">（不用回答也可以）</option>' + ["是","否","不適用"].map(function(d){ return '<option' + (S.rdss === d ? " selected" : "") + '>' + d + '</option>'; }).join("") + '</select></div>'
-    + '<div class="f"><label>想了解的職務（最多 2 個）<em>*</em>' + (S.dept ? '<span style="font-weight:400;color:var(--k3)">　依你的系所排序</span>' : '') + '</label>'
+    + '<div class="f v1224roles"><label>想了解的職務（最多 2 個）<em>*</em>' + (S.dept ? '<span style="font-weight:400;color:var(--k3)">　依你的系所排序</span>' : '') + '</label>'
       + groups.map(function(g){ return '<div class="gh">' + E(g) + '</div>' + byG[g].map(function(r){ var on = S.roles.indexOf(r.role) >= 0, off = !on && (unsure || S.roles.length >= 2);
           return '<button type="button" class="card' + (on ? " on" : "") + (off ? " off" : "") + '" onclick="v449Role(' + E(JSON.stringify(r.role)) + ')"><b>' + E(r.role) + '</b>' + (r.sum ? '<span class="s">' + E(r.sum) + '</span>' : '') + '</button>'; }).join(""); }).join("")
       + '<button type="button" class="card unsure' + (unsure ? " on" : "") + '" onclick="v449Role(\'__unsure\')">還不確定，想多了解</button>' + errOf("roles") + '</div>'
@@ -463,7 +463,10 @@ details{margin-top:6px}summary{color:var(--accd);font-size:12.5px;cursor:pointer
     + '<button class="btn" onclick="v449Submit()">送出</button>'
     + '</div>' + demoNote();
   }
-  window.v449Dept = function(){ keep(); form(); };
+  window.v449Dept = function(){ keep();
+    /* v1224（12/4）：填完系所只重排「想了解的職務」那一區。原本整張表單重畫，手機上緊接著按的那一下（例如「正職」）會被吃掉 */
+    var live = app, tmp = document.createElement("div"); app = tmp; try{ form(); } finally { app = live; }
+    var a = live.querySelector(".v1224roles"), b = tmp.querySelector(".v1224roles"); if(a && b) a.replaceWith(b); else form(); };
   // 填了就把那一格的紅字拿掉（不重畫，游標不會跑掉）
   var MAP = { name:["f_name"], phone:["f_phone"], email:["f_email"], school:["f_school"], dept:["f_dept"], degree:["f_degree"], grad:["f_gradY","f_gradM"], agree:[] };
   window.v449Live = function(){ if(!Object.keys(S.err).length) return; var before = Object.assign({}, S.err); keep();
