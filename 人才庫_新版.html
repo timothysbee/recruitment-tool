@@ -1,6 +1,134 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script id="ch225seed">
+/* CH-225（12/7，Tim）組織多層級第 2 步：示範組織加上董事長室 › 執行長室 › Co-COO 辦公室 › 研發事業群，BG 跟部中間加「研發處」（兩位主管）
+   ・寫進組織資料（後臺 › 組織架構 › 組織資料，跟系統管理員在那裡存檔一樣）；已經有組織資料的，只補新的單位、改上層
+   ・簽核、權限往上找主管：到研發事業群為止（apprTop），不加 Co-COO、執行長、董事長的關（Tim：照後臺設定，先不加關）
+   ・層級：每個單位照組織資料設的層級（BG＝1、處＝1.5、部＝2、課＝3…），不再照「從上面數第幾層」
+   應徵者首頁以外有讀組織資料的頁各一份，內容一樣 */
+(function(){
+  const ADD = [
+    { name:"董事長室", code:"CH0001", parent:null, manager:"陳志遠", lv:"董事長" },
+    { name:"執行長室", code:"CE0001", parent:"董事長室", manager:"吳宗翰", lv:"執行長" },
+    { name:"Co-COO 辦公室", code:"CO0001", parent:"執行長室", manager:"許文彬", lv:"Co-COO" },
+    { name:"研發處", code:"RP0001", parent:"研發事業群 R&D", manager:"周承恩", lv:"處",
+      managers:[ { name:"周承恩", subs:["軟體研發部"], to:"" }, { name:"林雅琪", subs:["硬體研發部"], to:"周承恩" } ] }
+  ];
+  const BASE = [
+    { name:"研發事業群 R&D", code:"RD0001", parent:null, manager:"林大同", lv:"BG", opType:"BG" },
+    { name:"軟體研發部", code:"SW0001", parent:"研發事業群 R&D", manager:"沈志明", lv:"部" },
+    { name:"硬體研發部", code:"HW0001", parent:"研發事業群 R&D", manager:"藍書瑋", lv:"部" },
+    { name:"產品管理部", code:"PD0001", parent:"研發事業群 R&D", manager:"紀雅婷", lv:"部" },
+    { name:"雲端平台課", code:"CL0001", parent:"軟體研發部", manager:"許家瑋", lv:"課" },
+    { name:"前端體驗課", code:"FE0001", parent:"軟體研發部", manager:"陳美玲", lv:"課" },
+    { name:"機構設計課", code:"MC0001", parent:"硬體研發部", manager:"郭建宏", lv:"課" },
+    { name:"硬體工程課", code:"", parent:"硬體研發部", manager:"", lv:"課" },
+    { name:"測試驗證課", code:"QA0001", parent:"硬體研發部", manager:"張惠雯", lv:"課" },
+    { name:"PM 一課", code:"PM0001", parent:"產品管理部", manager:"李佩珊", lv:"課" },
+    { name:"營運總部", code:"", parent:null, manager:"黃國書", lv:"" },   // CH-225b 再改掛執行長室（見下面）
+    { name:"人力資源部", code:"", parent:"營運總部", manager:"林美華", lv:"" },
+    { name:"招募課", code:"", parent:"人力資源部", manager:"", lv:"" },
+    { name:"薪酬福利課", code:"", parent:"人力資源部", manager:"周靜宜", lv:"" }
+  ];
+  const cp = x => JSON.parse(JSON.stringify(x));
+  try{
+    if(!localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(!f || !Array.isArray(f.units)) f = { at:"2026-12-07 13:50", source:"示範組織資料", units: cp(BASE) };
+      const has = n => f.units.find(u => u && u.name === n);
+      ADD.forEach(a => { if(!has(a.name)) f.units.push(cp(a)); });
+      const rd = has("研發事業群 R&D");
+      if(rd){ rd.parent = "Co-COO 辦公室"; rd.apprTop = true; if(!rd.lv) rd.lv = "BG"; if(!rd.opType) rd.opType = "BG"; }
+      ["軟體研發部", "硬體研發部"].forEach(n => { const u = has(n); if(u && u.parent === "研發事業群 R&D") u.parent = "研發處"; });
+      localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      localStorage.setItem("demo_seed_ch225", "1");
+    }
+    // CH-225b（12/7，Tim）：營運總部掛在執行長室底下；簽核、權限一樣只往上找到營運總部
+    if(!localStorage.getItem("demo_seed_ch225b") && localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units)){
+        const bo = f.units.find(u => u && u.name === "營運總部");
+        if(bo && f.units.some(u => u && u.name === "執行長室")){ bo.parent = "執行長室"; bo.apprTop = true; localStorage.setItem("demo_org_feed", JSON.stringify(f)); }
+      }
+      localStorage.setItem("demo_seed_ch225b", "1");
+    }
+    // CH-226（12/7，Tim）：營運總部改名「人力資源暨行政」——組織資料改名，存在瀏覽器裡寫著舊名字的設定、資料一起換成新名字（跟組織異動「單位更名」一樣，舊資料對得到）
+    if(!localStorage.getItem("demo_seed_ch226") && localStorage.getItem("demo_seed_ch225b")){
+      const OLD = "營運總部", NEW = "人力資源暨行政";
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === OLD) && !f.units.some(u => u && u.name === NEW)){
+        f.units.forEach(u => { if(!u) return; if(u.name === OLD){ u.name = NEW; u.lv = u.lv || "Corp"; u.code = u.code || "W0010"; u.renamedFrom = OLD; } if(u.parent === OLD) u.parent = NEW; });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+        const skip = ["demo_org_feed", "demo_org_changes", "demo_org_migrations"];
+        for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k || k.indexOf("demo_") !== 0 || skip.includes(k)) continue;
+          const v = localStorage.getItem(k); if(v && v.indexOf(OLD) !== -1) localStorage.setItem(k, v.split(OLD).join(NEW)); }
+      }
+      localStorage.setItem("demo_seed_ch226", "1");
+    }
+    // CH-226b（12/7，Tim）：舊的組織資料（例如之前按過「示範拋轉」）沒有營運總部那一支——補上人力資源暨行政、人力資源部、招募課、薪酬福利課
+    if(!localStorage.getItem("demo_seed_ch226b") && localStorage.getItem("demo_seed_ch226")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "執行長室")){
+        const has = n => f.units.find(u => u && u.name === n);
+        if(!has("人力資源暨行政") && !has("營運總部")) f.units.push({ name:"人力資源暨行政", code:"W0010", parent:"執行長室", manager:"黃國書", lv:"Corp", apprTop:true, renamedFrom:"營運總部" });
+        [["人力資源部", "人力資源暨行政", "林美華"], ["招募課", "人力資源部", ""], ["薪酬福利課", "人力資源部", "周靜宜"]].forEach(([n, par, m]) => { if(!has(n)) f.units.push({ name:n, code:"", parent:par, manager:m, lv:"" }); });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      }
+      localStorage.setItem("demo_seed_ch226b", "1");
+    }
+    // CH-228（12/7，Tim）：加一支 Site 直接掛在執行長室底下（Site 任用時給薪不一樣，先有組織再討論薪資範圍）
+    //   簽核、權限往上找到台南廠為止（跟研發事業群、人力資源暨行政一樣），營運類別＝Site
+    if(!localStorage.getItem("demo_seed_ch228") && localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "執行長室")){
+        const has = n => f.units.find(u => u && u.name === n);
+        [ { name:"台南廠", code:"TN0001", parent:"執行長室", manager:"蔡明宏", lv:"Site", opType:"Site", apprTop:true },
+          { name:"製造部", code:"MF0001", parent:"台南廠", manager:"吳志豪", lv:"部" },
+          { name:"生產一課", code:"PR0001", parent:"製造部", manager:"楊淑芬", lv:"課" },
+          { name:"品質管理部", code:"QM0001", parent:"台南廠", manager:"何佩蓉", lv:"部" }
+        ].forEach(u => { if(!has(u.name)) f.units.push(u); });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      }
+      localStorage.setItem("demo_seed_ch228", "1");
+    }
+    // CH-228b（12/7，Tim「亞太製造其實就是 Site，只是在亞洲的」）：台南廠的事業群設成亞太製造（底下跟著）→ 起薪表套 Rule 1
+    if(!localStorage.getItem("demo_seed_ch228b") && localStorage.getItem("demo_seed_ch228")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "台南廠")){
+        let m = null; try{ m = JSON.parse(localStorage.getItem("demo_org_bg") || "null"); }catch(e){}
+        if(!m || typeof m !== "object") m = { "研發事業群 R&D":"BG1" };
+        if(!m["台南廠"]){ m["台南廠"] = "亞太製造"; localStorage.setItem("demo_org_bg", JSON.stringify(m)); }
+      }
+      localStorage.setItem("demo_seed_ch228b", "1");
+    }
+  }catch(e){}
+  // 這個單位照組織資料設的層級，換成數字（沒設層級的回 0，照原本「從上面數第幾層」）
+  const NUM = { "董事長":0.25, "執行長":0.5, "Co-COO":0.75, "BG":1, "BU":1, "Site":1, "Corp":1, "處":1.5, "部":2, "課":3, "組":4, "線":5 };
+  let raw = null, map = {};
+  window.ch225LvNum = function(name){
+    let s = null; try{ s = localStorage.getItem("demo_org_feed"); }catch(e){}
+    if(s !== raw){ raw = s; map = {}; try{ const f = JSON.parse(s || "null"); if(f && Array.isArray(f.units)) f.units.forEach(u => { if(u && u.name && NUM[u.lv]) map[u.name] = NUM[u.lv]; }); }catch(e){} }
+    const n = String(name || "").trim();
+    if(map[n]) return map[n];
+    // CH-226b：組織資料裡沒有的單位（例如舊的組織資料沒列到），照上一層的層級往下一層算（上層是部→課）
+    try{ let c = n, g = 0; const P = (typeof ORG_PARENT !== "undefined" && ORG_PARENT) || null; if(P && Object.keys(map).length){ let up = 0; while(c && P[c] && g++ < 12){ c = P[c]; up++; if(map[c]) return Math.floor(map[c]) + up; } } }catch(e){}
+    return 0;
+  };
+  // 畫面用：組織資料裡的上層（簽核用的上層到研發事業群為止，畫面要照真的組織樹）
+  function units(){ try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); return f && Array.isArray(f.units) ? f.units.filter(u => u && u.name) : null; }catch(e){ return null; } }
+  window.ch225FeedDepth = function(name){ const U = units(); if(!U) return null; const P = {}; U.forEach(u => P[u.name] = u.parent || null);
+    if(!(name in P)) return null; let d = 0, c = P[name], g = 0; while(c && g++ < 20){ d++; c = P[c]; } return d; };
+  // 照組織資料的樹（先董事長那一支）排好順序；組織資料裡沒有的照原本順序排在後面
+  window.ch225SortOrgs = function(list){ const U = units(); if(!U || !Array.isArray(list)) return list;
+    const kids = {}; U.forEach(u => { const p = u.parent || ""; (kids[p] = kids[p] || []).push(u.name); });
+    const roots = (kids[""] || []).slice().sort((a, b) => (window.ch225LvNum(a) || 9) - (window.ch225LvNum(b) || 9));
+    const ord = []; const walk = n => { ord.push(n); (kids[n] || []).forEach(walk); }; roots.forEach(walk);
+    const pos = n => { const i = ord.indexOf(n); return i < 0 ? 1e6 : i; };
+    return list.map((n, i) => [n, i]).sort((a, b) => (pos(a[0]) - pos(b[0])) || (a[1] - b[1])).map(x => x[0]); };
+})();
+</script>
+
 <script id="c217pre">
 /* CH-217（12/3，Tim）：同單位其他主管（不是最高主管）看得到的範圍＝他管的下層＋單位本身。
    頁面一打開就會用到範圍，所以在讀主管名單的時候就先套上（見組織資料那一段） */
@@ -1034,6 +1162,49 @@ function talentResumeMap(){
   return o;
 }
 /* TRLIB:END */
+/* v1231（12/5，Tim 506）：填在「專題・競賽・社團」的不算工作經歷／年資；逐筆經歷期間重疊時寫出來，認可年資照實際算進去的（三頁同一份：人才庫、職缺詳情頁、簽核收件匣） */
+(function(){
+  const PJ = /^(畢業)?專題$|競賽|社團/;
+  const isProj = w => !!w && PJ.test(String(w.company || "").trim());
+  const toProj = w => ({ type: /競賽/.test(w.company) ? "競賽" : /社團/.test(w.company) ? "社團" : "專題", name: w.title || w.company || "", desc: w.desc || "", startYM: w.startYM || "", endYM: w.endYM || "" });
+  window.v1231IsProj = isProj; window.v1231ToProj = toProj;
+  try{ Object.keys(TALENT_RESUME_SEED).forEach(k => { const r = TALENT_RESUME_SEED[k]; if(!r || !Array.isArray(r.work)) return;
+    const P = r.work.filter(isProj); if(!P.length) return;
+    r.work = r.work.filter(w => !isProj(w)); r.projects = (r.projects || []).concat(P.map(toProj)); }); }catch(e){}
+  // 人選資料：工作經歷裡的專題搬到「專題・競賽・社團」，主管給過的相關性那一筆也拿掉
+  window.v1231Fix = function(c){
+    if(!c || !Array.isArray(c.workHistory)) return false;
+    const P = c.workHistory.filter(isProj); if(!P.length) return false;
+    c.workHistory = c.workHistory.filter(w => !isProj(w));
+    const have = new Set((c.projects || []).map(x => x && x.name));
+    c.projects = (c.projects || []).concat(P.map(toProj).filter(x => !have.has(x.name)));
+    const cr = c.compReview;
+    if(cr && Array.isArray(cr.relevanceEntries)) cr.relevanceEntries = cr.relevanceEntries.filter(e => !(e && PJ.test(String(e.label || "").split("・")[0].trim())));
+    return true;
+  };
+  try{ const L = JSON.parse(localStorage.getItem("demo_candidates") || "null");
+    if(Array.isArray(L)){ let ch = false; L.forEach(c => { if(window.v1231Fix(c)) ch = true; }); if(ch) localStorage.setItem("demo_candidates", JSON.stringify(L)); } }catch(e){}
+  // 逐筆經歷：每個月算給相關性最高的那一筆（跟總年資、認可年資合計同一套）
+  const ymN = s => { const m = String(s || "").match(/^(\d{4})-(\d{1,2})/); return m ? (+m[1]) * 12 + (+m[2]) : null; };
+  const nameOf = e => { const lab = String((e && e.label) || ""), m = lab.match(/^(.*?)[（(]([^（）()]*)[）)]\s*$/); return m ? m[1].trim() : lab; };
+  function split(list){
+    const d = new Date(), now = d.getFullYear() * 12 + d.getMonth() + 1;
+    const L = (list || []).map((e, i) => { const a = ymN(e && e.startYM), b = e && e.endYM ? ymN(e.endYM) : now;
+      return { e, i, a, b, r: (e && e.relevance != null) ? Math.min(100, Math.max(0, e.relevance)) : 0 }; }).filter(x => x.a != null && x.b != null && x.b >= x.a);
+    const own = new Map();
+    L.forEach(x => { for(let k = x.a; k <= x.b; k++){ const c = own.get(k); if(c == null || x.r > c.r) own.set(k, x); } });
+    const out = new Map();
+    L.forEach(x => { let got = 0; const lost = new Map();
+      for(let k = x.a; k <= x.b; k++){ const w = own.get(k); if(w === x) got++; else lost.set(w, (lost.get(w) || 0) + 1); }
+      out.set(x.e, { cred: got * x.r / 100 / 12, over: [...lost].map(([w, n]) => ({ name: nameOf(w.e), n })) }); });
+    return out;
+  }
+  window.v1231Cr = function(list, e, fb){ try{ const o = split(list).get(e); return o ? o.cred : fb; }catch(x){ return fb; } };
+  window.v1231Note = function(list, e){ try{ const o = split(list).get(e); if(!o || !o.over.length) return "";
+    const t = String.fromCharCode(38); const esc = s => String(s).replace(/[<>"]/g, ""); 
+    return `<em class="v1231ov">${o.over.map(x => `其中 ${x.n} 個月跟「${esc(x.name)}」重疊，只算一次`).join("；")}</em>`; }catch(x){ return ""; } };
+})();
+
 </script>
 <script>
 /* RSLIB:START（示範職缺資料的共用程式。來源是 req_seed_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
@@ -1173,6 +1344,22 @@ function reqSeedOrgTree(mk){
   ];
 }
 /* RSLIB:END */
+/* CH-230（12/8，Tim）：台南廠（Site）示範職缺「製程工程師 26010190」——製造部／生產一課，負責 HR 許書瑜；不扣人力規劃名額。
+   組織資料裡有生產一課才加（跟 CH-228 加的台南廠一起出現）；職缺資料、組織樹各頁一份一樣 */
+(function(){
+  let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+  if(!f || !Array.isArray(f.units) || !f.units.some(u => u && u.name === "生產一課")) return;
+  try{ if(typeof REQ_SEED === "object" && REQ_SEED && !REQ_SEED["26010190"]) REQ_SEED["26010190"] = {"title": "製程工程師", "jobRole": "組裝製程", "jobSummary": "負責生產線製程參數設定與良率改善。", "jobDescription": "1. 生產線製程參數設定與監控\n2. 良率分析與製程改善\n3. 新產品試產導入與標準作業文件", "dept": "製造部／生產一課", "recruiter": "許書瑜", "target": 1, "remain": 1, "due": "2027/03/31", "status": "open", "openedDate": "2026-11-05", "location": "台南", "jobFamily": "工程", "subJobFamily": "製程工程", "grade": "T3", "shift": "輪班（三班制）", "skills": ["製程改善", "SPC 統計製程管制", "良率分析"], "reason": "new", "noHcSeat": true}; }catch(e){}
+  try{ if(typeof reqSeedOrgTree === "function" && !reqSeedOrgTree.__ch230){ const _t = reqSeedOrgTree;
+    reqSeedOrgTree = function(mk){ const t = _t.apply(this, arguments);
+      try{ const L = Array.isArray(t) ? t : [t]; const has = (list, n) => list.some(x => x && (x.name === n || has(x.children || [], n)));
+        if(!has(L, "生產一課")) L.push({ name:"台南廠", level:0, orgId:"org_tn", status:"active", supersededBy:null, supersededDate:null, children:[
+          { name:"製造部", level:1, orgId:"org_tn_mf", status:"active", supersededBy:null, supersededDate:null, children:[
+            { name:"生產一課", level:2, orgId:"org_tn_pr1", status:"active", supersededBy:null, supersededDate:null, reqs:[ mk("26010190","製程工程師","new","許書瑜",1,1,1,1,0,0,"open","2027/03/31") ] } ] } ] }); }catch(e){}
+      return t; };
+    reqSeedOrgTree.__ch230 = true; window.reqSeedOrgTree = reqSeedOrgTree; } }catch(e){}
+})();
+
 </script>
 <!-- RQLIB:START（示範職缺的學歷、語言要求，請改 req_quals_lib.js 再執行 同步AI引擎.py） -->
 <script>
@@ -5600,6 +5787,82 @@ try{ if(typeof loadSecurityGroups === "function" && typeof DEFAULT_SECURITY_GROU
   const _g = loadSecurityGroups;
   loadSecurityGroups = function(){ const g = _g.apply(this, arguments); if(Array.isArray(g) && !g.some(x => x && x.id === "comp_partner")){ const d = DEFAULT_SECURITY_GROUPS.find(x => x && x.id === "comp_partner"); if(d) return g.concat([d]); } return g; };
   window.loadSecurityGroups = loadSecurityGroups; window.__ch191g = true; } }catch(e){}
+/* CH-229（12/7，Tim）薪酬主管：人資單位、Site 的職缺，核薪「決定金額」交給薪酬主管（不給職缺主管）
+   ・新權限群組「Compensation Manager（薪酬主管）」：照組織設，這個單位沒設往上找，一路都沒設＝HR Manager
+   ・人資單位的職缺：薪酬夥伴給範圍 → 薪酬主管決定金額 → 薪酬夥伴電訪人選
+   ・Site 的職缺（營運類別 Site，連同底下）：薪酬夥伴給範圍 → 薪酬主管決定金額 → 負責 HR 電訪人選
+   ・任用簽核照舊：從送出任用決定的人往上簽；一般職缺完全不變
+   ・示範：馮雅筑＝薪酬主管（人力資源暨行政、台南廠）。只補一次，之後在後臺拿掉不會再補回來 */
+(function(){
+  if(window.__ch229) return; window.__ch229 = true;
+  const CMG = { id:"comp_manager", name:"Compensation Manager", type:"role", scope:"org",
+    domains:["dom_overview","dom_req_detail","dom_inbox"], businessProcesses:[],
+    dataPermissions:{ hcm_basic:{view:true,edit:false}, resume:{view:true,edit:false}, salary:{view:true,edit:true} },
+    description:"薪酬主管：人資單位、Site 的職缺，在薪酬夥伴給的範圍內決定金額。照組織設（管這個單位和底下），沒設往上找，都沒設＝HR Manager" };
+  const SEED = [ { person:"馮雅筑", groupId:"comp_manager", scopeOrgName:"人力資源暨行政" }, { person:"馮雅筑", groupId:"comp_manager", scopeOrgName:"台南廠" } ];
+  try{ if(typeof loadSecurityGroups === "function"){ const _g = loadSecurityGroups;
+    loadSecurityGroups = function(){ const g = _g.apply(this, arguments); return (Array.isArray(g) && !g.some(x => x && x.id === "comp_manager")) ? g.concat([CMG]) : g; };
+    window.loadSecurityGroups = loadSecurityGroups; } }catch(e){}
+  try{ if(typeof loadSecurityMembership === "function"){ const _m = loadSecurityMembership;
+    loadSecurityMembership = function(){ const m = _m.apply(this, arguments); if(!Array.isArray(m)) return m;
+      let seeded = false; try{ seeded = localStorage.getItem("demo_seed_ch229") === "1"; }catch(e){}
+      if(seeded) return m;
+      let raw = null; try{ raw = JSON.parse(localStorage.getItem("demo_security_membership") || "null"); }catch(e){}
+      if(Array.isArray(raw)){
+        SEED.forEach(r => { if(!raw.some(x => x && x.groupId === r.groupId && x.person === r.person && x.scopeOrgName === r.scopeOrgName)) raw.push(Object.assign({}, r)); });
+        try{ localStorage.setItem("demo_security_membership", JSON.stringify(raw)); localStorage.setItem("demo_seed_ch229", "1"); }catch(e){}
+        return _m.apply(this, arguments);
+      }
+      return m.concat(SEED.filter(r => !m.some(x => x && x.groupId === r.groupId && x.person === r.person && x.scopeOrgName === r.scopeOrgName)).map(r => Object.assign({}, r)));
+    };
+    window.loadSecurityMembership = loadSecurityMembership; } }catch(e){}
+  const leaf = d => { let s = String(d || ""); try{ if(typeof normalizeDeptLeaf === "function") s = normalizeDeptLeaf(s) || s; }catch(e){} const a = s.split(/[／\/]/); return (a[a.length - 1] || "").trim(); };
+  const PAR = () => { try{ return ORG_PARENT || {}; }catch(e){ return {}; } };
+  // 這個單位是不是 Site（營運類別照最上層那個單位）
+  window.ch229IsSite = function(dept){
+    const n = leaf(dept); if(!n) return false;
+    try{ if(typeof v1221OpType === "function") return (v1221OpType(n) || {}).t === "Site"; }catch(e){}
+    let c = n, g = 0; const P = PAR(); while(c && P[c] && g++ < 20) c = P[c];
+    try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); const u = f && Array.isArray(f.units) && f.units.find(x => x && x.name === c); return !!(u && u.opType === "Site"); }catch(e){ return false; }
+  };
+  window.ch229IsHr = function(dept){ try{ return typeof ch191IsHrUnitDept === "function" && !!ch191IsHrUnitDept(dept); }catch(e){ return false; } };
+  // 這個單位的薪酬主管：照組織往上找；都沒設＝HR Manager
+  window.ch229CmOf = function(dept){
+    let M = []; try{ M = loadSecurityMembership() || []; }catch(e){}
+    let c = leaf(dept), g = 0; const P = PAR();
+    while(c && g++ < 20){ const p = M.filter(x => x && x.groupId === "comp_manager" && x.scopeOrgName === c).map(x => x.person); if(p.length) return { name:p[0], org:c, lead:false }; c = P[c]; }
+    const L = M.filter(x => x && x.groupId === "hr_lead").map(x => x.person);
+    return { name:L[0] || "", org:"", lead:true };
+  };
+  // 「誰決定金額」各處都問這個（派任務、主管換人時任務跟著換、HR 電訪後退回再決定…）：人資單位、Site 的職缺回答薪酬主管
+  try{ if(typeof resolveSalaryManagerName === "function"){ const _r = resolveSalaryManagerName;
+    resolveSalaryManagerName = function(deptName){ try{ if(window.ch229IsHr(deptName) || window.ch229IsSite(deptName)){ const m = window.ch229CmOf(deptName); if(m.name) return m.name; } }catch(e){} return _r.apply(this, arguments); };
+    window.resolveSalaryManagerName = resolveSalaryManagerName; } }catch(e){}
+  // 核薪各關：人資單位、Site 的職缺，決定金額換成薪酬主管
+  window.ch229Fix = function(W, dept){
+    try{ const hr = window.ch229IsHr(dept), site = !hr && window.ch229IsSite(dept);
+      if(W && (hr || site)){ const m = window.ch229CmOf(dept);
+        if(m.name){ W.amt = { legacy:false, person:m.name, org:"", how: m.lead ? "薪酬主管（沒設，由 HR Manager）" : "薪酬主管" }; W.rule = null; W.amtHit = null; W.ch229 = hr ? "hr" : "site"; } } }catch(e){ console.warn("ch229", e); }
+    return W;
+  };
+})();
+
+/* CH-230（12/8，Tim）：台南廠的 Recruiter＝許書瑜（示範職缺 26010190 的負責 HR）。只補一次，之後在後臺拿掉不會再補回來 */
+(function(){
+  if(window.__ch230m) return; window.__ch230m = true;
+  const R = { person:"許書瑜", groupId:"recruiter", scopeOrgName:"台南廠" };
+  try{ if(typeof loadSecurityMembership === "function"){ const _m = loadSecurityMembership;
+    loadSecurityMembership = function(){ const m = _m.apply(this, arguments); if(!Array.isArray(m)) return m;
+      let done = false; try{ done = localStorage.getItem("demo_seed_ch230m") === "1"; }catch(e){}
+      if(done) return m;
+      const has = L => L.some(x => x && x.groupId === R.groupId && x.person === R.person && x.scopeOrgName === R.scopeOrgName);
+      let raw = null; try{ raw = JSON.parse(localStorage.getItem("demo_security_membership") || "null"); }catch(e){}
+      if(Array.isArray(raw)){ if(!has(raw)) raw.push(Object.assign({}, R)); try{ localStorage.setItem("demo_security_membership", JSON.stringify(raw)); localStorage.setItem("demo_seed_ch230m", "1"); }catch(e){} return _m.apply(this, arguments); }
+      return has(m) ? m : m.concat([Object.assign({}, R)]);
+    };
+    window.loadSecurityMembership = loadSecurityMembership; } }catch(e){}
+})();
+
 /* DPLIB:END */
 
 // 10/15：資料沒變就沿用上一次算好的結果（任何一筆資料存檔就重算）——放最上面，開頁一開始就用得到
@@ -5831,7 +6094,7 @@ const ORG_PARENT = {
 try{ (function(){
   const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null");
   if(!f || !Array.isArray(f.units)) return;
-  f.units.forEach(u => { if(!u || !u.name) return; if(u.parent) ORG_PARENT[u.name] = u.parent; else delete ORG_PARENT[u.name]; });
+  f.units.forEach(u => { if(!u || !u.name) return; if(u.parent && !u.apprTop) ORG_PARENT[u.name] = u.parent; else delete ORG_PARENT[u.name]; });   /* CH-225：apprTop＝簽核、權限往上找到這裡為止 */
   // v1079：主管這一筆也馬上套用——頁面一開始就要判斷「這個人能不能進這一頁」，等一下才補會被擋在門外
   try{ if(typeof loadSecurityMembership === "function" && !window.__orgMemWrapped){ const U = {}; f.units.forEach(u => { if(u && u.name) U[u.name] = u; });
     const _l = loadSecurityMembership;
@@ -5942,7 +6205,7 @@ function __orgFeedRest(){
   if(!F || !Array.isArray(F.units)) return;
   const U = {}; F.units.forEach(u => { if(u && u.name) U[u.name] = u; });
   // 代碼
-  try{ if(typeof DEPT_CODES === "object" && DEPT_CODES) F.units.forEach(u => { if(u.code) DEPT_CODES[u.name] = u.code; }); }catch(e){}
+  try{ if(typeof DEPT_CODES === "object" && DEPT_CODES) F.units.forEach(u => { if(u.code) DEPT_CODES[u.name] = u.code; if(u.renamedFrom && !U[u.renamedFrom]) delete DEPT_CODES[u.renamedFrom]; }); }catch(e){}   /* CH-226：改名前的名字不再算一個組織 */
   // 主管
   try{
     if(typeof loadSecurityMembership === "function" && !window.__orgMemWrapped){
@@ -5971,8 +6234,9 @@ function __orgFeedRest(){
         if(h && h.parent === want) return;
         if(h){ const i = h.list.indexOf(n); if(i >= 0) h.list.splice(i, 1); }
         if(want && nodes[want]){ const p = nodes[want]; if(!Array.isArray(p.children)) p.children = []; p.children.push(n); holder[u.name] = {list:p.children, parent:want}; }
-        else if(!want){ orgTree.push(n); holder[u.name] = {list:orgTree, parent:null}; }
+        else if(!want){ const __t = (typeof window.ch225LvNum === "function") ? window.ch225LvNum(u.name) : 0; if(__t > 0 && __t < 1) orgTree.unshift(n); else orgTree.push(n); holder[u.name] = {list:orgTree, parent:null}; }   /* CH-225：董事長那一支排最上面 */
       });
+      { const __old = new Set(F.units.filter(u => u && u.renamedFrom && !U[u.renamedFrom]).map(u => u.renamedFrom)); if(__old.size) (function rm(list){ for(let i = list.length - 1; i >= 0; i--){ const n = list[i]; if(Array.isArray(n.children)) rm(n.children); if(__old.has(n.name) && !(n.children || []).length && !(n.reqs || []).length) list.splice(i, 1); } })(orgTree); }   /* CH-226：改名前的單位從組織樹拿掉 */
       (function lv(list, d){ list.forEach(n => { n.level = d; if(Array.isArray(n.children)) lv(n.children, d + 1); }); })(orgTree, 0);
     }
   }catch(e){}
@@ -6000,10 +6264,11 @@ function orgIsSelfOrDescendant(deptName, ancestorName){
 // Level 3（課）。之後組織結構如果又加深一層（例如部下面再分處），這裡完全不用改，
 // 新節點的parent接到現有節點上，層級會自動算出來，不用手動維護第二份「這個單位是第幾層」
 // 的資料——只有一份事實來源（ORG_PARENT），層級是從它推導出來的
-const ORG_LEVEL_LABELS = {1:"事業群", 2:"部", 3:"課"};
+const ORG_LEVEL_LABELS = {1:"事業群", 2:"部", 3:"課", 0.25:"董事長", 0.5:"執行長", 0.75:"Co-COO", 1.5:"處", 4:"組", 5:"線"};   /* CH-225 */
 function orgLevelOf(deptName){
   let cur = normalizeDeptLeaf(deptName), level = 1, guard = 0;
   if(!cur) return null;
+  { const __n = (typeof window.ch225LvNum === "function") ? window.ch225LvNum(cur) : 0; if(__n) return __n; }   /* CH-225：照組織資料設的層級 */
   while(ORG_PARENT[cur] && guard++ < 10){ cur = ORG_PARENT[cur]; level++; }
   return level;
 }
@@ -9488,11 +9753,11 @@ function v206Html(list, mgr, hr, o){
   const v508On = !!(o.job && !window.V508_OFF);   // v508（12/2，Tim 483）：AI 建議旁邊多一欄「之前評價」
   const gtc = `40px ${o.job ? "minmax(200px,280px)" : "minmax(120px,170px)"} minmax(${o.job ? (v508On ? "120px,130px" : "130px,170px") : "220px,1fr"})${v508On ? " 112px" : ""}${(kpN || o.job) ? " minmax(70px,88px)" : ""} repeat(${cols}, minmax(58px,${o.job ? "1fr" : "78px"})) ${o.job ? (v508On ? "190px" : "300px") : "112px"}`;   /* v259：表頭沒有按鈕、每一列有按鈕，用「照內容寬」會讓表頭跟列對不齊 → 固定 270px */   // v255（10/25，Tim：「不考慮」超出去）：動作欄放寬到 250px，字比較寬的電腦也放得下；表頭、每一列同寬
   const hdr = mid => `<div class="v208hd" style="grid-template-columns:${gtc}"><span></span><span>人選</span><span>AI 建議</span>${v508On ? `<span title="以前在公司應徵時，主管給的面談評估（沒有面談的看履歷評估）；3 分以上才列，AI 分數不受影響">之前評價</span>` : ""}${kpN ? `<span class="c v230h v257h v267h" title="職缺的職務內容（新人申請單填的職務總結、職務描述）有幾條在履歷裡找得到證據；分數主要看這個"><i>主要依據</i>職務內容</span>` : o.job ? `<span class="c v230h v257h v267h" title="這張職缺的新人申請單沒寫職務描述，AI 只看專業技能"><i>主要依據</i>職務內容</span>` : ""}${RQ.map((i,k)=>`<span class="c v230h v267h${k===0 && (kpN || o.job) ? " v265f" : ""}" title="專業技能：${extEscHtml(v206Label(C[i]))}——履歷裡有沒有實際用過"><i>${k===0 ? "專業技能" : "&nbsp;"}</i>${extEscHtml(v208Col(C[i]))}</span>`).join("")}<span></span></div>`;
-  const v230Cell = (c, e) => { const tip = `${v206Label(c)}：${e.st==="ok" ? "符合" : e.st==="part" ? "部分符合" : "不符合"}${e.v ? `・${e.v}` : ""}${e.s ? `（${e.s}）` : ""}`;
+  const v230Cell = (c, e) => { const tip = `${v206Label(c)}：${e.st==="ok" ? "符合" : e.st==="part" ? "部分符合" : "未提及"}${e.v ? `・${e.v}` : ""}${e.s ? `（${e.s}）` : ""}`;
     // v231（10/23，Tim：圓底符號太可愛、不專業）：改成細線圖示——勾＝符合、半圓＝部分符合、短橫線＝不符合
     // v233（Tim：條件欄直接寫字）：符合／部分／不符
     if(c.kind==="loc" && e.st!=="ok") return `<div class="v208c v230c v256loc" title="${extEscHtml(`${tip}。地點只提醒、不扣分，聯繫時確認能不能到${c.city}上班`)}"><span class="v233t">${extEscHtml(e.s && e.s!=="沒填地點" ? e.s : "要確認")}</span></div>`;   // v256：地點只提醒
-    const sym = c.kind==="years" ? `<b class="v230y">${extEscHtml(e.v || "—")}</b>` : `<span class="v233t">${e.st==="ok" ? "符合" : e.st==="part" ? "部分" : "不符"}</span>`;
+    const sym = c.kind==="years" ? `<b class="v230y">${extEscHtml(e.v || "—")}</b>` : `<span class="v233t">${e.st==="ok" ? "符合" : e.st==="part" ? "部分符合" : "未提及"}</span>`;
     return `<div class="v208c v230c ${e.st}" title="${extEscHtml(tip)}">${sym}</div>`; };
   const row = r => { const p = r.x.p, ev = r.ev;
     const canAdd = !o.act && v41AddRule(p).ok && (mgr ? (reqGroups.length || v98Others().length) : (hr && v98Others().length));
@@ -9515,12 +9780,12 @@ function v206Html(list, mgr, hr, o){
         return `<div class="v208c v230c v257kp ${cls}" title="職務內容 ${v}／${n} 條有履歷證據（部分算半條），點這一列看是哪幾條"><b class="v230y">${v % 1 ? v.toFixed(1) : v}／${n} 條</b></div>`; })() : o.job ? `<div class="v208c v230c v257kp v288na" title="這張職缺的新人申請單沒寫職務描述，AI 只看專業技能"><span class="v233t">未填</span></div>` : ""}
       ${RQ.map((i,k)=>{ const h = v230Cell(C[i], ev[i]); return k===0 && (kpN || o.job) ? h.replace('class="v208c v230c', 'class="v208c v230c v265f') : h; }).join("")}
       <div class="v208b">${btn}</div>
-      <div class="v208det v246det"><div class="v236th"><span>條件</span><span>結果</span><span>履歷證據</span></div>${r.J && r.J.kp ? a751DutyRowsHtml(r.J) + '<div class="a751sec">專業技能</div>' : ""}${C.map((c,i)=>{ if(o.job && (c.kind==="loc" || c.kind==="years" || c.kind==="infer")) return ""; const e = ev[i], v = e.st==="ok" ? "ok" : e.st==="part" ? "part" : "gap", res = { ok:"符合", part:"部分", gap:"不符" }[v];
+      <div class="v208det v246det"><div class="v236th"><span>條件</span><span>結果</span><span>履歷證據</span></div>${r.J && r.J.kp ? a751DutyRowsHtml(r.J) + '<div class="a751sec">專業技能</div>' : ""}${C.map((c,i)=>{ if(o.job && (c.kind==="loc" || c.kind==="years" || c.kind==="infer")) return ""; const e = ev[i], v = e.st==="ok" ? "ok" : e.st==="part" ? "part" : "gap", res = c.kind==="loc" && v==="gap" ? "要確認" : { ok:"符合", part:"部分符合", gap:"未提及" }[v];
         const evd = e.q ? `<span class="v236q">${v206Fmt0(e.q)}${e.src ? `<small>${extEscHtml(e.src)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(String(e.t||"").replace(/\u0001|\u0002/g, ""))}</span>`;
         return `<div class="v236r"><span class="v236k">${extEscHtml(v206Label(c))}</span><span class="v236v ${v}">${c.kind==="infer" ? (e.st==="ok" ? "看得出" : "看不出") : res}</span><span>${evd}</span></div>`; }).join("")}${o.job ? `<div class="a751sec">參考（不影響分數，同分時排前面）</div>` + C.map((c,i)=>{ if(c.kind!=="years" && c.kind!=="infer") return ""; const e = ev[i], v = e.st==="ok" ? "ok" : e.st==="part" ? "part" : "gap";
         const evd = e.q ? `<span class="v236q">${v206Fmt0(e.q)}${e.src ? `<small>${extEscHtml(e.src)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(String(e.t||"").replace(/\u0001|\u0002/g, ""))}</span>`;
-        return `<div class="v236r"><span class="v236k">${extEscHtml(c.kind==="years" ? "相關年資 " + c.n + " 年以上" : v206Label(c))}</span><span class="v236v ${v}">${c.kind==="infer" ? (e.st==="ok" ? "看得出" : "看不出") : { ok:"符合", part:"部分", gap:"不足" }[v]}</span><span>${evd}</span></div>`; }).join("") : ""}${o.job && PL.length ? PL.map(c=>{ let e = { st:"no" }; try{ e = v206Eval(p, c); }catch(er){} const v = e.st==="ok" ? "ok" : e.st==="part" ? "part" : "gap";
-        return `<div class="v236r"><span class="v236k">加分：${extEscHtml(c.name || v206Label(c))}</span><span class="v236v ${v}">${{ ok:"符合", part:"部分", gap:"沒有" }[v]}</span><span>${e.q ? `<span class="v236q">${v206Fmt0(e.q)}${e.src ? `<small>${extEscHtml(e.src)}</small>` : ""}</span>` : `<span class="v236p">${e.st==="part" ? "只寫在技能欄，工作經歷沒寫" : "履歷未提及"}</span>`}</span></div>`; }).join("") : ""}${o.job ? (()=>{ try{ const ex = typeof v285Notes === "function" ? v285Notes(p, v252Job()) : [], n = ex.some(t=>/不考慮調動/.test(t)) ? "" : raiLocNote(p, C); return (n ? `<div class="v263loc">地點提醒：${extEscHtml(n)}（不扣分）</div>` : "") + ex.map(t=>`<div class="v263loc">提醒：${extEscHtml(t)}（不扣分）</div>`).join(""); }catch(e){ return ""; } })() : ""}</div>
+        return `<div class="v236r"><span class="v236k">${extEscHtml(c.kind==="years" ? "相關年資 " + c.n + " 年以上" : v206Label(c))}</span><span class="v236v ${v}">${c.kind==="infer" ? (e.st==="ok" ? "看得出" : "看不出") : c.kind==="years" && v==="gap" ? "不足" : { ok:"符合", part:"部分符合", gap:"未提及" }[v]}</span><span>${evd}</span></div>`; }).join("") : ""}${o.job && PL.length ? PL.map(c=>{ let e = { st:"no" }; try{ e = v206Eval(p, c); }catch(er){} const v = e.st==="ok" ? "ok" : e.st==="part" ? "part" : "gap";
+        return `<div class="v236r"><span class="v236k">加分：${extEscHtml(c.name || v206Label(c))}</span><span class="v236v ${v}">${{ ok:"符合", part:"部分符合", gap:"未提及" }[v]}</span><span>${e.q ? `<span class="v236q">${v206Fmt0(e.q)}${e.src ? `<small>${extEscHtml(e.src)}</small>` : ""}</span>` : `<span class="v236p">${e.st==="part" ? "只寫在技能欄，工作經歷沒寫" : "履歷未提及"}</span>`}</span></div>`; }).join("") : ""}${o.job ? (()=>{ try{ const ex = typeof v285Notes === "function" ? v285Notes(p, v252Job()) : [], n = ex.some(t=>/不考慮調動/.test(t)) ? "" : raiLocNote(p, C); return (n ? `<div class="v263loc">地點提醒：${extEscHtml(n)}（不扣分）</div>` : "") + ex.map(t=>`<div class="v263loc">提醒：${extEscHtml(t)}（不扣分）</div>`).join(""); }catch(e){ return ""; } })() : ""}</div>
     </div>`; };
   const sec = (id, t, sub, mid, arr, empty) => `<div class="v206sec" id="${id}"><h3>${t}<b>${arr.length}</b><span>${sub}</span></h3>${arr.length ? `<div class="v208t">${hdr(mid)}${arr.map(row).join("")}</div>` : `<div class="v206empty">${empty}</div>`}</div>`;
   const outBox = R.out.length ? `<details class="v206out"><summary>關鍵字有中、但 AI 判斷不符合的 ${R.out.length} 位<span>用一般關鍵字搜會出現，AI 讀過履歷後排除</span></summary>${R.out.map(r=>{ const bad = R.req.filter(i=>r.ev[i].st!=="ok");
@@ -10241,7 +10506,7 @@ function v4ConfirmAdd(id, no){
 function v162Pick(n){ const h = document.getElementById("ajdScore"); if(h) h.value = String(n); document.querySelectorAll("#ajdScoreBox .v162b").forEach(b=>b.classList.toggle("on", b.dataset.n===String(n))); document.querySelectorAll("#ajdScoreBox .v250b").forEach(b=>b.classList.toggle("sel", b.dataset.n===String(n))); { const l = document.getElementById("ajdScoreLbl"); if(l) l.textContent = (V152_TIER[n] || {}).label || ""; } if(window.v162Fn) window.v162Fn(); }
 // v250：邀約視窗的 AI 建議，跟職缺頁「履歷評估」同一個樣子——分數、等級、同一句總結；逐條證據點開才看
 function v250AiHtml(J){
-  const t = V152_TIER[J.score] || {}, RES = { ok:"符合", part:"部分", gap:"不符" };
+  const t = V152_TIER[J.score] || {}, RES = { ok:"符合", part:"部分符合", gap:"未提及" };
   const ev = r => { const m = String(r.main || ""), q = m.match(/^「([\s\S]*)」$/); return q ? `<span class="v236q">${extEscHtml(q[1])}${r.src ? `<small>${extEscHtml(r.src)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(m)}</span>`; };
   return `<div class="v250ai-box"><div class="v250ai-h"><span class="v250ai-k">AI 建議</span><b class="v236n" style="--c:${t.color};">${J.score}</b><span class="v250ai-t" style="color:${t.color};">${extEscHtml(t.label || "")}</span><span class="v250ai-c">${extEscHtml(J.conc || "")}</span><a class="v250ai-more" onclick="const b=this.closest('.v250ai-box'); b.classList.toggle('open'); this.textContent = b.classList.contains('open') ? '收起逐條證據 ▴' : '看逐條證據 ▾'">看逐條證據 ▾</a></div>
     <div class="v240o v250ai-tbl"><div class="v236th"><span>條件</span><span>結果</span><span>履歷證據</span></div>${J.rows.map((r,i)=>{ const v = r.st==="ok" ? "ok" : r.st==="part" ? "part" : "gap"; return `${a751SecHtml(J, i)}<div class="v236r"><span class="v236k">${extEscHtml(r.label)}</span><span class="v236v ${v}">${RES[v]}</span><span>${ev(r)}</span></div>`; }).join("")}</div></div>`;
@@ -12206,7 +12471,7 @@ function v35RecLogHtml(p, m){
 // v232（10/23，Tim：符號要更專業、有質感）：改用顧問報告常見的「哈維球」——實心＝符合、半實心＝部分符合、空心＝不符合；單一深色，不用紅綠燈色
 const V231_OK = `<svg class="v231i ok" width="14" height="14" viewBox="0 0 14 14" aria-label="符合"><circle cx="7" cy="7" r="6" fill="currentColor"/></svg>`;
 const V231_PART = `<svg class="v231i part" width="14" height="14" viewBox="0 0 14 14" aria-label="部分符合"><circle cx="7" cy="7" r="5.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 1.6a5.4 5.4 0 0 1 0 10.8z" fill="currentColor"/></svg>`;
-const V231_NO = `<svg class="v231i no" width="14" height="14" viewBox="0 0 14 14" aria-label="不符合"><circle cx="7" cy="7" r="5.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`;
+const V231_NO = `<svg class="v231i no" width="14" height="14" viewBox="0 0 14 14" aria-label="未提及"><circle cx="7" cy="7" r="5.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`;
 // v229（10/23，Tim：往來紀錄要有一塊列出重點中的重點——有沒有錄取、遺珠、本人婉拒，各自原因）：
 // 往來紀錄最上面「各職缺結果」：他接觸過的每張職缺一行＝結果＋職缺／組織／主管＋原因（誰說的）＋日期；進行中的排最前面
 // 遺珠、不錄取、推薦未採用、不考慮的原因：HR 和那張職缺所屬組織的主管看得到，其他人只看到結果和誰決定的
@@ -14196,7 +14461,7 @@ function v162Reasons(res, n, prof){
     : `跟比對依據落差大（${res.pct}%）${miss.length ? `：缺 ${miss.join("、")}` : ""}`;
   return { rows: out, conc };
 }
-const V162_VK = { ok:"符合", part:"部分符合", gap:"有落差" };
+const V162_VK = { ok:"符合", part:"部分符合", gap:"未提及" };
 const V162_PICK = {};
 function v162Fill(p){ try{ v240Fill(p); }catch(e){ console.warn(e); } }
 // ===== v240（10/24，Tim OK，照 AI判斷規範.md）=====
@@ -14239,7 +14504,7 @@ function v240Fill(p){
   const fitN = list.filter(x=>x.n >= 3).length;   /* v407：跟清單一樣數 3 分（可考慮）以上 */ if(badge) badge.textContent = fitN ? String(fitN) : "";
   if(!(p.id in V240_OPEN)) V240_OPEN[p.id] = jv || "";
   const openNo = V240_OPEN[p.id];
-  const RES = { ok:"符合", part:"部分", gap:"不符" };
+  const RES = { ok:"符合", part:"部分符合", gap:"未提及" };
   const kw = (txt, k)=>{ let h = extEscHtml(txt); const key = String(k||"").replace(/^地點：/, "").replace(/\s*≥.*$/, "").trim(); if(key && key.length >= 2){ const e = extEscHtml(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); h = h.replace(new RegExp(e, "i"), mm=>`<b>${mm}</b>`); } return h; };
   const ev = x=>{ const main = String(x.main || ""), sc = x.src || "", qm = main.match(/^「(.*)」$/);
     return qm ? `<span class="v236q">${kw(qm[1], x.label)}${sc ? `<small>${extEscHtml(sc)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(main)}${sc ? `<small>${extEscHtml(sc)}</small>` : ""}</span>`; };
@@ -15018,7 +15283,11 @@ function clearAllDemoData(confirmed){
     "demo_org_migrations","demo_newreq_drafts","demo_worker_types",
     "demo_salary_gate_config","demo_kb_drag_rules","demo_person_id_seq",
     // v958（11/11，Tim：重置要清乾淨測試紀錄；後臺設定全部不清）：協助評估、通知、任務、內部應徵、代理／轉調、名額申請、應徵者帳號、草稿、人事系統示意名單、「只補一次」的記號
-    "demo_assist","demo_auto_mail_run","demo_addto_handoff","demo_from_inbox","demo_form_drafts","demo_backfill_hr_snooze","demo_backfill_unwaive_hidden","demo_backfill_unwaive_notices","demo_backfill_waive_log","demo_backfill_waived","demo_deleg_notices","demo_delegation_admin_log","demo_delegation_log","demo_delegation_seen","demo_delegation_snap","demo_delegations","demo_transfers","demo_erase_log","demo_erase_fp","demo_norehire_alerts","demo_norehire_scan_sig","demo_erase_scan_sig","demo_flow_closed_hidden","demo_flow_closed_notices","demo_hc_over","demo_hc_test_now_year","demo_hc_yearend_seen","demo_hcplan_notice_seen","demo_seat_grants","demo_seat_grants_hidden","demo_seat_requests","demo_hire_notices","demo_hr_sync","demo_leave_sync","demo_people","demo_inbox_cleared","demo_inbox_first_seen","demo_inbox_notice_unread","demo_inbox_pending_count","demo_notice_read_log","demo_internal_applies","demo_job_recs","demo_ref_links","demo_talent_signals","demo_pause_checkins","demo_iv_decline_notices","demo_iv_resched_undo","demo_offer_reply_seen","demo_offer_send_tasks","demo_resume_chase_tasks","demo_job_role_requests","demo_job_role_requests_hidden","demo_job_role_suggestions","demo_leaver_notice_hidden","demo_onboard_change_hidden","demo_onboard_change_notices","demo_openedforme_hidden","demo_pf_back","demo_pf_return","demo_pf_synced","demo_portal_accounts","demo_portal_session","demo_privacy_notices","demo_qual_change_hidden","demo_qual_change_notices","demo_qual_log","demo_req_entity","demo_req_proxy_notices","demo_req_proxy_notices_hidden","demo_school_alias_sug","demo_school_pending","demo_v816_hidden","demo_v816_since","demo_v911_notices","demo_v911_seen","demo_watch_alerts","demo_watch_hr","demo_watch_hr_seen","demo_watch_scan","demo_watch_scan_sig","demo_mig_ah520","demo_seed_hr_lead_1009"
+    "demo_assist","demo_auto_mail_run","demo_addto_handoff","demo_from_inbox","demo_form_drafts","demo_backfill_hr_snooze","demo_backfill_unwaive_hidden","demo_backfill_unwaive_notices","demo_backfill_waive_log","demo_backfill_waived","demo_deleg_notices","demo_delegation_admin_log","demo_delegation_log","demo_delegation_seen","demo_delegation_snap","demo_delegations","demo_transfers","demo_erase_log","demo_erase_fp","demo_norehire_alerts","demo_norehire_scan_sig","demo_erase_scan_sig","demo_flow_closed_hidden","demo_flow_closed_notices","demo_hc_over","demo_hc_test_now_year","demo_hc_yearend_seen","demo_hcplan_notice_seen","demo_seat_grants","demo_seat_grants_hidden","demo_seat_requests","demo_hire_notices","demo_hr_sync","demo_leave_sync","demo_people","demo_inbox_cleared","demo_inbox_first_seen","demo_inbox_notice_unread","demo_inbox_pending_count","demo_notice_read_log","demo_internal_applies","demo_job_recs","demo_ref_links","demo_talent_signals","demo_pause_checkins","demo_iv_decline_notices","demo_iv_resched_undo","demo_offer_reply_seen","demo_offer_send_tasks","demo_resume_chase_tasks","demo_job_role_requests","demo_job_role_requests_hidden","demo_job_role_suggestions","demo_leaver_notice_hidden","demo_onboard_change_hidden","demo_onboard_change_notices","demo_openedforme_hidden","demo_pf_back","demo_pf_return","demo_pf_synced","demo_portal_accounts","demo_portal_session","demo_privacy_notices","demo_qual_change_hidden","demo_qual_change_notices","demo_qual_log","demo_req_entity","demo_req_proxy_notices","demo_req_proxy_notices_hidden","demo_school_alias_sug","demo_school_pending","demo_v816_hidden","demo_v816_since","demo_v911_notices","demo_v911_seen","demo_watch_alerts","demo_watch_hr","demo_watch_hr_seen","demo_watch_scan","demo_watch_scan_sig","demo_mig_ah520","demo_seed_hr_lead_1009",
+    // v1232（12/5，Tim 508：重置後還看得到之前寄的信）：11/11 之後新增、會累積測試紀錄的也要清——寄件紀錄、改到另一個職缺、限閱、回任選擇、通知與已讀、活動與現場名單、推薦點擊、名額追加申請、報到準備、薪酬夥伴指派、工號登記等（後臺設定仍不清）
+    "demo_outbox","demo_outbox_since","demo_backfill_tasks","demo_c218_moved","demo_cand_trail","demo_cp_pin","demo_empno_reg","demo_event_leads","demo_event_notices","demo_hc_add_requests","demo_hire_notice_seen","demo_iv_decline_seen","demo_multihire_hidden","demo_multihire_notices","demo_otherhire_hidden","demo_otherhire_notices","demo_newfit","demo_newfit_scan_at","demo_newfit_scan_sig","demo_newfit_seen","demo_onboard_prep","demo_pause_remind","demo_portal_drafts","demo_proxy_log","demo_proxy_session","demo_reassign_notices","demo_reassign_seen","demo_recruit_events","demo_ref_bonus_paid","demo_ref_click","demo_ref_sent","demo_req_moves","demo_reqfill_done","demo_reqfill_hidden","demo_restricted_people","demo_v1156_seen","demo_v1163_norehire","demo_v1164_former","demo_v1166_hiretype","demo_v1213_pick","demo_v1214_norehire","demo_v498_notices","demo_v498_seen",
+    // v1233（12/5，Tim OK）：組織異動紀錄＋它改過的「職缺掛哪個單位」、預告的新單位也一起清，跟名額、人選一起回到初始
+    "demo_org_changes","demo_org_req_unit","demo_org_planned_units",
   ].forEach(k=>localStorage.removeItem(k));
   location.reload();
 }
@@ -15355,7 +15624,7 @@ function closeAlertModal(){
   if(window.__v1222cp) return; window.__v1222cp = true;
   const P = () => { try{ return ORG_PARENT || {}; }catch(e){ return {}; } };
   const leaf = d => { try{ if(typeof normalizeDeptLeaf === "function") return normalizeDeptLeaf(d); }catch(e){} const p = String(d || "").split(/[／\/]/); return (p[p.length - 1] || "").trim(); };
-  const roots = () => { const o = P(); return [...new Set(Object.values(o))].filter(v => v && !o[v]); };
+  const roots = () => { const o = P(); return [...new Set(Object.values(o))].filter(v => v && !o[v] && !((typeof window.ch225LvNum === "function") && window.ch225LvNum(v) > 0 && window.ch225LvNum(v) < 1)); };   /* CH-225：董事長室、執行長室、Co-COO 不算最上層組織 */
   try{ if(typeof loadSecurityGroups === "function"){ const _g = loadSecurityGroups;
     loadSecurityGroups = function(){ const g = _g.apply(this, arguments); return Array.isArray(g) ? g.map(x => (x && x.id === "comp_partner" && x.scope !== "org") ? Object.assign({}, x, { scope:"org" }) : x) : g; };
     window.loadSecurityGroups = loadSecurityGroups; } }catch(e){}
@@ -16816,8 +17085,8 @@ function a747Edit(on){ A747_EDIT = on ? v252Job() : ""; V252_POP = ""; render();
 <script id="ah752js">
 function a751SecHtml(J, i){ const r = J.rows[i]; if(!r || !r.grp || (i > 0 && J.rows[i-1].grp === r.grp)) return "";
   return `<div class="a751sec">${r.grp==="duty" ? "職務內容（主要依據）" : "專業技能・年資（輔助）"}</div>`; }
-function a751DutyRowsHtml(J){ const RES = { ok:"符合", part:"部分", no:"不符" };
-  return J.rows.filter(r=>r.grp==="duty").map((r,i)=>`${i===0 ? a751SecHtml(J, 0) : ""}<div class="v236r"><span class="v236k">${extEscHtml(r.label)}</span><span class="v236v ${r.st==="ok" ? "ok" : r.st==="part" ? "part" : "gap"}">${RES[r.st] || "不符"}</span><span>${r.q ? `<span class="v236q">${extEscHtml(r.q)}${r.src ? `<small>${extEscHtml(r.src)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(r.main)}</span>`}</span></div>`).join(""); }
+function a751DutyRowsHtml(J){ const RES = { ok:"符合", part:"部分符合", no:"未提及" };
+  return J.rows.filter(r=>r.grp==="duty").map((r,i)=>`${i===0 ? a751SecHtml(J, 0) : ""}<div class="v236r"><span class="v236k">${extEscHtml(r.label)}</span><span class="v236v ${r.st==="ok" ? "ok" : r.st==="part" ? "part" : "gap"}">${r.kind==="loc" && r.st!=="ok" ? "要確認" : (RES[r.st] || "未提及")}</span><span>${r.q ? `<span class="v236q">${extEscHtml(r.q)}${r.src ? `<small>${extEscHtml(r.src)}</small>` : ""}</span>` : `<span class="v236p">${extEscHtml(r.main)}</span>`}</span></div>`).join(""); }
 (function(){
   // v751：幫職缺找人的分數，跟職缺頁、收件匣同一套（有職務描述就以職務描述為主）
   const oRun = v206Run;
@@ -21985,7 +22254,7 @@ body.c127on{padding-top:42px !important}
     // 逐條對照
     const rowsOf = x => { const J = judge(x); return ((J && J.rows) || []).filter(r => !r.info && r.kind !== "loc" && (r.grp === "duty" || r.grp === "must")); };
     const labels = [], seen = {}; L.forEach(x => rowsOf(x).forEach(r => { const key = r.grp + "|" + r.label; if(!seen[key]){ seen[key] = 1; labels.push({ grp:r.grp, label:r.label }); } }));
-    const cell = r => { if(!r) return NA("—"); const lab = { ok:"符合", part:"部分", no:"不符" }[r.st] || "—"; const q = r.main || (r.q ? "「" + r.q + "」" : "") || (r.st === "no" ? "履歷未提及" : "");
+    const cell = r => { if(!r) return NA("—"); const lab = { ok:"符合", part:"部分符合", no:"未提及" }[r.st] || "—"; const q = r.main || (r.q ? "「" + r.q + "」" : "") || (r.st === "no" ? "履歷未提及" : "");
       return `<span class="v390st ${E(r.st)}">${lab}</span><span${r.st === "no" ? ' class="v390na"' : ""}>${E(q)}</span>${r.src && r.st !== "no" ? `<div class="v390src">${E(r.src)}</div>` : ""}`; };
     let det = "";
     if(labels.length){ let last = "", dr = ""; const G = { duty:"職務內容", must:"專業技能" };
@@ -22026,7 +22295,7 @@ body.c127on{padding-top:42px !important}
       var f = function(n){ return n % 1 ? n.toFixed(1) : String(n); };
       if(v.some(function(x){ return x.v !== v[0].v; })) out.push("職務內容有履歷證據：" + v.map(function(x){ return "<span class=\"v391n\">" + E(x.n) + "</span> " + f(x.v) + "／" + x.t + " 條"; }).join("、"));
     }
-    var lab = { ok:"符合", part:"部分", no:"不符" }, seen = {}, diffs = [];
+    var lab = { ok:"符合", part:"部分符合", no:"未提及" }, seen = {}, diffs = [];
     P.forEach(function(x){ x.rows.forEach(function(r){ var k = r.grp + "|" + r.label; if(seen[k]) return; seen[k] = 1;
       var st = P.map(function(y){ var m = y.rows.find(function(z){ return z.grp === r.grp && z.label === r.label; }); return m ? m.st : null; });   /* 有人沒有這一條（表格寫「—」）就不比 */
       if(st.indexOf(null) < 0 && st.some(function(s){ return s !== st[0]; })) diffs.push({ r:r, st:st, w:(r.grp === "duty" ? 0 : 1) + (st.indexOf("ok") >= 0 && st.indexOf("no") >= 0 ? 0 : 2) }); }); });
@@ -24809,6 +25078,109 @@ window.C206 = (function(){
     }
     try{ renderInbox(); }catch(e){}
   }
+})();
+</script>
+<script id="v1231js">
+/* v1231：人才卡履歷——示範履歷的專題也顯示在「專題・競賽・社團」 */
+(function(){ if(typeof v5Resume !== "function") return; const _r = v5Resume;
+  v5Resume = function(p){ const o = _r.apply(this, arguments); try{ o.work = (o.work || []).filter(w => !v1231IsProj(w));
+    if(!o.projects || !o.projects.length){ const r = TALENT_RESUME_SEED[personKey(p)] || {}; if(r.projects && r.projects.length) o.projects = r.projects.map(x => Object.assign({}, x)); } }catch(e){} return o; };
+  window.v5Resume = v5Resume; })();
+</script>
+<style id="v1231css">.v1231ov{display:block; font-style:normal; font-size:12px; color:#9A6420; margin-top:2px;}</style>
+<script id="v1248js">
+/* v1248（12/7，Tim）應徵管道各頁寫法一致：「分類・管道・細節」，詳細程度一樣
+   ・例：招募活動・校園徵才・2026 春季校園徵才（成大場）；主動應徵・104人力銀行；獵頭推薦・獵頭代招・宏聚人才顧問
+   ・管道名稱跟分類一樣就不重複寫（例：內部推薦・陳志明）；細節跟管道一樣也不重複
+   ・推翻 AH722「底下只有一個管道的分類，寫細節不寫管道」：現在管道、細節都寫
+   ・示範資料：陳怡君、楊子萱是成大場，吳信宏是台大場（職缺那邊原本寫反，跟人才庫對齊）
+   各頁一份（後臺管理、職缺詳情頁、人才庫、報表中心、簽核收件匣），內容一樣 */
+(function(){
+  if(typeof a722Text !== "function") return;
+  a722Text = function(r, det){
+    if(!r) return "";
+    const cat = r.cat ? r.cat.name : "未分類", ch = r.ch && r.ch.name && r.ch.name !== cat ? r.ch.name : "";
+    det = String(det || "").trim();
+    if(r.cat && r.cat.id === "cat_ref") det = det.replace(/\s*推薦$/, "");
+    if(ch && det.indexOf(ch + "・") === 0) det = det.slice(ch.length + 1).trim();   // 細節前面已經寫了管道（例：校園徵才・2026…場）不要重複
+    const out = [cat]; if(ch) out.push(ch); if(det && det !== cat && det !== ch) out.push(det);
+    return out.join("・");
+  };
+  window.a722Text = a722Text;
+  // 示範資料：校園場次跟人才庫一致
+  const FIX = { "2":["陳怡君", "台大校園徵才 2026", "2026 春季校園徵才（成大場）"], "6":["吳信宏", "成大校園徵才 2026", "2026 春季校園徵才（台大場）"], "10":["楊子萱", "台大校園徵才 2026", "2026 春季校園徵才（成大場）"] };
+  try{ if(typeof A722_RETAG === "object" && A722_RETAG["10"] && A722_RETAG["10"][2] === FIX["10"][1]) A722_RETAG["10"][2] = FIX["10"][2]; }catch(e){}
+  try{ if(typeof seedChanDetailMap === "function"){ const _m = seedChanDetailMap; seedChanDetailMap = function(){ const m = _m.apply(this, arguments) || {}; ["2", "6"].forEach(k => { if(m[k] && m[k][2] === FIX[k][1]) m[k] = [m[k][0], m[k][1], FIX[k][2]]; }); return m; }; window.seedChanDetailMap = seedChanDetailMap; } }catch(e){}
+  try{
+    const L = JSON.parse(localStorage.getItem("demo_candidates") || "null"); let ch = false;
+    if(Array.isArray(L)) L.forEach(c => { const f = c && FIX[String(c.id)]; if(f && c.name === f[0] && c.chanDetail === f[1]){ c.chanDetail = f[2]; ch = true; } });
+    if(ch) localStorage.setItem("demo_candidates", JSON.stringify(L));
+  }catch(e){}
+  // 頁面已經讀進來的那份也一起改（不然之後存檔又寫回舊的）
+  try{ if(typeof candidates !== "undefined" && Array.isArray(candidates)) candidates.forEach(c => { const f = c && FIX[String(c.id)]; if(f && c.name === f[0] && c.chanDetail === f[1])c.chanDetail = f[2]; }); }catch(e){}
+  // 畫面已經先畫好了：重畫一次（名單、打開中的人選）
+  const redraw = () => {
+    try{ if(typeof renderTable === "function") renderTable(); }catch(e){}
+    try{ const d = document.getElementById("drawer"); if(d && d.offsetParent && typeof currentDrawerId !== "undefined" && currentDrawerId != null && typeof openDrawer === "function") openDrawer(currentDrawerId); }catch(e){}
+  };
+  // 寫法改了（分類・管道・細節）：開頁時重畫一次
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(redraw, 0)); else setTimeout(redraw, 0);
+})();
+</script>
+<script id="v1248tp">
+/* v1248（12/7，Tim）人才庫的應徵管道跟職缺那邊一致：這個人有應徵紀錄，就照他最早那筆應徵紀錄寫（HR 在職缺詳情頁〔更正資料〕改了，這裡跟著變）
+   ・這次是從人才庫邀約進來的那筆不算（那筆照職缺那邊寫「人才庫・人才庫邀約」，最早的管道照舊）
+   ・沒有應徵紀錄的，照人才庫記的來源 */
+(function(){
+  if(typeof v50Chan !== "function" || typeof chanResolveCand !== "function") return;
+  const _c = v50Chan;
+  v50Chan = function(p, m){
+    const r = _c.apply(this, arguments);
+    try{
+      if(!r) return r;
+      m = m || v3MetaFull(p);
+      // 從人才庫加進職缺、還沒選定管道的那筆，管道本來就是從人才庫這邊帶過去的，不拿來用
+      const L = (v3Candidate(p) || []).filter(c => c && !(typeof a722IsPoolEntry === "function" && a722IsPoolEntry(c)) && !(/^人才庫/.test(String(c.src || "")) && !c.chanId));
+      if(!L.length) return r;
+      const t = c => String(c.appliedAt || c.date || c.updated || "");
+      const c = L.slice().sort((a, b) => t(a).localeCompare(t(b)))[0];
+      const rr = chanResolveCand(c); if(!rr || !rr.cat || rr.cat.id === "cat_pool") return r;
+      const s = a722Text(rr, c.chanDetail || ""), i = s.indexOf("・");
+      return Object.assign({}, r, { cat: rr.cat.name, detail: i >= 0 ? s.slice(i + 1) : "" });
+    }catch(e){ return r; }
+  };
+  window.v50Chan = v50Chan;
+})();
+</script>
+<style id="ch231zoom">
+/* CH-231（12/8，Tim）：整頁放大比例跟著畫面寬度調整——內部頁（原本 1.15 倍）
+   小筆電（例：1366 螢幕縮放 125%、1920 縮放 150%）少放大一點，避免右邊被切掉、字疊在一起；
+   一般筆電（1366 以上）、1920 螢幕維持原本大小；外接大螢幕（2K 以上）多放大一點，不再縮在中間一小塊。
+   手機（900 以下）、列印、嵌在別頁裡的視窗都不動。 */
+@media screen and (min-width:901px) and (max-width:1199.98px){ html:root:not(.v459embed){ zoom:1; --pz:1; } }
+@media screen and (min-width:1200px) and (max-width:1339.98px){ html:root:not(.v459embed){ zoom:1.05; --pz:1.05; } }
+@media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
+@media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
+</style>
+<script id="v1259rt">
+/* v1259（12/8，Tim 515）面談評分項目的 1～5 分說明可以在後臺改（後臺 → 面談與測驗 → 面談評分的分數說明）
+   這裡把後臺存的說明套到主管、HR 面談評估表：分數按鈕滑鼠移上去的小字、點了分數下面那行「N 分＝…」。沒改的照預設
+   職缺詳情頁、簽核收件匣、人才庫各一份，內容一樣 */
+(function(){
+  function apply(){
+    try{
+      const o = JSON.parse(localStorage.getItem("demo_eval_anchors") || "null"); if(!o || typeof o !== "object") return;
+      [typeof AH651_MGR !== "undefined" ? AH651_MGR : [], typeof AH651_HRV !== "undefined" ? AH651_HRV : []].forEach(L => L.forEach(d => {
+        if(!d || !d.key) return;
+        if(!d.__a0) d.__a0 = d.a.slice();
+        const x = o[d.key];
+        d.a = d.__a0.map((t, i) => (Array.isArray(x) && x[i] && String(x[i]).trim()) ? String(x[i]).trim() : t);
+      }));
+    }catch(e){ console.warn("v1259", e); }
+  }
+  apply();
+  window.addEventListener("storage", e => { if(e.key === "demo_eval_anchors") apply(); });
+  document.addEventListener("visibilitychange", () => { if(!document.hidden) apply(); });
 })();
 </script>
 </body>

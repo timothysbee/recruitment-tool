@@ -1,6 +1,134 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script id="ch225seed">
+/* CH-225（12/7，Tim）組織多層級第 2 步：示範組織加上董事長室 › 執行長室 › Co-COO 辦公室 › 研發事業群，BG 跟部中間加「研發處」（兩位主管）
+   ・寫進組織資料（後臺 › 組織架構 › 組織資料，跟系統管理員在那裡存檔一樣）；已經有組織資料的，只補新的單位、改上層
+   ・簽核、權限往上找主管：到研發事業群為止（apprTop），不加 Co-COO、執行長、董事長的關（Tim：照後臺設定，先不加關）
+   ・層級：每個單位照組織資料設的層級（BG＝1、處＝1.5、部＝2、課＝3…），不再照「從上面數第幾層」
+   應徵者首頁以外有讀組織資料的頁各一份，內容一樣 */
+(function(){
+  const ADD = [
+    { name:"董事長室", code:"CH0001", parent:null, manager:"陳志遠", lv:"董事長" },
+    { name:"執行長室", code:"CE0001", parent:"董事長室", manager:"吳宗翰", lv:"執行長" },
+    { name:"Co-COO 辦公室", code:"CO0001", parent:"執行長室", manager:"許文彬", lv:"Co-COO" },
+    { name:"研發處", code:"RP0001", parent:"研發事業群 R&D", manager:"周承恩", lv:"處",
+      managers:[ { name:"周承恩", subs:["軟體研發部"], to:"" }, { name:"林雅琪", subs:["硬體研發部"], to:"周承恩" } ] }
+  ];
+  const BASE = [
+    { name:"研發事業群 R&D", code:"RD0001", parent:null, manager:"林大同", lv:"BG", opType:"BG" },
+    { name:"軟體研發部", code:"SW0001", parent:"研發事業群 R&D", manager:"沈志明", lv:"部" },
+    { name:"硬體研發部", code:"HW0001", parent:"研發事業群 R&D", manager:"藍書瑋", lv:"部" },
+    { name:"產品管理部", code:"PD0001", parent:"研發事業群 R&D", manager:"紀雅婷", lv:"部" },
+    { name:"雲端平台課", code:"CL0001", parent:"軟體研發部", manager:"許家瑋", lv:"課" },
+    { name:"前端體驗課", code:"FE0001", parent:"軟體研發部", manager:"陳美玲", lv:"課" },
+    { name:"機構設計課", code:"MC0001", parent:"硬體研發部", manager:"郭建宏", lv:"課" },
+    { name:"硬體工程課", code:"", parent:"硬體研發部", manager:"", lv:"課" },
+    { name:"測試驗證課", code:"QA0001", parent:"硬體研發部", manager:"張惠雯", lv:"課" },
+    { name:"PM 一課", code:"PM0001", parent:"產品管理部", manager:"李佩珊", lv:"課" },
+    { name:"營運總部", code:"", parent:null, manager:"黃國書", lv:"" },   // CH-225b 再改掛執行長室（見下面）
+    { name:"人力資源部", code:"", parent:"營運總部", manager:"林美華", lv:"" },
+    { name:"招募課", code:"", parent:"人力資源部", manager:"", lv:"" },
+    { name:"薪酬福利課", code:"", parent:"人力資源部", manager:"周靜宜", lv:"" }
+  ];
+  const cp = x => JSON.parse(JSON.stringify(x));
+  try{
+    if(!localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(!f || !Array.isArray(f.units)) f = { at:"2026-12-07 13:50", source:"示範組織資料", units: cp(BASE) };
+      const has = n => f.units.find(u => u && u.name === n);
+      ADD.forEach(a => { if(!has(a.name)) f.units.push(cp(a)); });
+      const rd = has("研發事業群 R&D");
+      if(rd){ rd.parent = "Co-COO 辦公室"; rd.apprTop = true; if(!rd.lv) rd.lv = "BG"; if(!rd.opType) rd.opType = "BG"; }
+      ["軟體研發部", "硬體研發部"].forEach(n => { const u = has(n); if(u && u.parent === "研發事業群 R&D") u.parent = "研發處"; });
+      localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      localStorage.setItem("demo_seed_ch225", "1");
+    }
+    // CH-225b（12/7，Tim）：營運總部掛在執行長室底下；簽核、權限一樣只往上找到營運總部
+    if(!localStorage.getItem("demo_seed_ch225b") && localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units)){
+        const bo = f.units.find(u => u && u.name === "營運總部");
+        if(bo && f.units.some(u => u && u.name === "執行長室")){ bo.parent = "執行長室"; bo.apprTop = true; localStorage.setItem("demo_org_feed", JSON.stringify(f)); }
+      }
+      localStorage.setItem("demo_seed_ch225b", "1");
+    }
+    // CH-226（12/7，Tim）：營運總部改名「人力資源暨行政」——組織資料改名，存在瀏覽器裡寫著舊名字的設定、資料一起換成新名字（跟組織異動「單位更名」一樣，舊資料對得到）
+    if(!localStorage.getItem("demo_seed_ch226") && localStorage.getItem("demo_seed_ch225b")){
+      const OLD = "營運總部", NEW = "人力資源暨行政";
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === OLD) && !f.units.some(u => u && u.name === NEW)){
+        f.units.forEach(u => { if(!u) return; if(u.name === OLD){ u.name = NEW; u.lv = u.lv || "Corp"; u.code = u.code || "W0010"; u.renamedFrom = OLD; } if(u.parent === OLD) u.parent = NEW; });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+        const skip = ["demo_org_feed", "demo_org_changes", "demo_org_migrations"];
+        for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k || k.indexOf("demo_") !== 0 || skip.includes(k)) continue;
+          const v = localStorage.getItem(k); if(v && v.indexOf(OLD) !== -1) localStorage.setItem(k, v.split(OLD).join(NEW)); }
+      }
+      localStorage.setItem("demo_seed_ch226", "1");
+    }
+    // CH-226b（12/7，Tim）：舊的組織資料（例如之前按過「示範拋轉」）沒有營運總部那一支——補上人力資源暨行政、人力資源部、招募課、薪酬福利課
+    if(!localStorage.getItem("demo_seed_ch226b") && localStorage.getItem("demo_seed_ch226")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "執行長室")){
+        const has = n => f.units.find(u => u && u.name === n);
+        if(!has("人力資源暨行政") && !has("營運總部")) f.units.push({ name:"人力資源暨行政", code:"W0010", parent:"執行長室", manager:"黃國書", lv:"Corp", apprTop:true, renamedFrom:"營運總部" });
+        [["人力資源部", "人力資源暨行政", "林美華"], ["招募課", "人力資源部", ""], ["薪酬福利課", "人力資源部", "周靜宜"]].forEach(([n, par, m]) => { if(!has(n)) f.units.push({ name:n, code:"", parent:par, manager:m, lv:"" }); });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      }
+      localStorage.setItem("demo_seed_ch226b", "1");
+    }
+    // CH-228（12/7，Tim）：加一支 Site 直接掛在執行長室底下（Site 任用時給薪不一樣，先有組織再討論薪資範圍）
+    //   簽核、權限往上找到台南廠為止（跟研發事業群、人力資源暨行政一樣），營運類別＝Site
+    if(!localStorage.getItem("demo_seed_ch228") && localStorage.getItem("demo_seed_ch225")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "執行長室")){
+        const has = n => f.units.find(u => u && u.name === n);
+        [ { name:"台南廠", code:"TN0001", parent:"執行長室", manager:"蔡明宏", lv:"Site", opType:"Site", apprTop:true },
+          { name:"製造部", code:"MF0001", parent:"台南廠", manager:"吳志豪", lv:"部" },
+          { name:"生產一課", code:"PR0001", parent:"製造部", manager:"楊淑芬", lv:"課" },
+          { name:"品質管理部", code:"QM0001", parent:"台南廠", manager:"何佩蓉", lv:"部" }
+        ].forEach(u => { if(!has(u.name)) f.units.push(u); });
+        localStorage.setItem("demo_org_feed", JSON.stringify(f));
+      }
+      localStorage.setItem("demo_seed_ch228", "1");
+    }
+    // CH-228b（12/7，Tim「亞太製造其實就是 Site，只是在亞洲的」）：台南廠的事業群設成亞太製造（底下跟著）→ 起薪表套 Rule 1
+    if(!localStorage.getItem("demo_seed_ch228b") && localStorage.getItem("demo_seed_ch228")){
+      let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+      if(f && Array.isArray(f.units) && f.units.some(u => u && u.name === "台南廠")){
+        let m = null; try{ m = JSON.parse(localStorage.getItem("demo_org_bg") || "null"); }catch(e){}
+        if(!m || typeof m !== "object") m = { "研發事業群 R&D":"BG1" };
+        if(!m["台南廠"]){ m["台南廠"] = "亞太製造"; localStorage.setItem("demo_org_bg", JSON.stringify(m)); }
+      }
+      localStorage.setItem("demo_seed_ch228b", "1");
+    }
+  }catch(e){}
+  // 這個單位照組織資料設的層級，換成數字（沒設層級的回 0，照原本「從上面數第幾層」）
+  const NUM = { "董事長":0.25, "執行長":0.5, "Co-COO":0.75, "BG":1, "BU":1, "Site":1, "Corp":1, "處":1.5, "部":2, "課":3, "組":4, "線":5 };
+  let raw = null, map = {};
+  window.ch225LvNum = function(name){
+    let s = null; try{ s = localStorage.getItem("demo_org_feed"); }catch(e){}
+    if(s !== raw){ raw = s; map = {}; try{ const f = JSON.parse(s || "null"); if(f && Array.isArray(f.units)) f.units.forEach(u => { if(u && u.name && NUM[u.lv]) map[u.name] = NUM[u.lv]; }); }catch(e){} }
+    const n = String(name || "").trim();
+    if(map[n]) return map[n];
+    // CH-226b：組織資料裡沒有的單位（例如舊的組織資料沒列到），照上一層的層級往下一層算（上層是部→課）
+    try{ let c = n, g = 0; const P = (typeof ORG_PARENT !== "undefined" && ORG_PARENT) || null; if(P && Object.keys(map).length){ let up = 0; while(c && P[c] && g++ < 12){ c = P[c]; up++; if(map[c]) return Math.floor(map[c]) + up; } } }catch(e){}
+    return 0;
+  };
+  // 畫面用：組織資料裡的上層（簽核用的上層到研發事業群為止，畫面要照真的組織樹）
+  function units(){ try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); return f && Array.isArray(f.units) ? f.units.filter(u => u && u.name) : null; }catch(e){ return null; } }
+  window.ch225FeedDepth = function(name){ const U = units(); if(!U) return null; const P = {}; U.forEach(u => P[u.name] = u.parent || null);
+    if(!(name in P)) return null; let d = 0, c = P[name], g = 0; while(c && g++ < 20){ d++; c = P[c]; } return d; };
+  // 照組織資料的樹（先董事長那一支）排好順序；組織資料裡沒有的照原本順序排在後面
+  window.ch225SortOrgs = function(list){ const U = units(); if(!U || !Array.isArray(list)) return list;
+    const kids = {}; U.forEach(u => { const p = u.parent || ""; (kids[p] = kids[p] || []).push(u.name); });
+    const roots = (kids[""] || []).slice().sort((a, b) => (window.ch225LvNum(a) || 9) - (window.ch225LvNum(b) || 9));
+    const ord = []; const walk = n => { ord.push(n); (kids[n] || []).forEach(walk); }; roots.forEach(walk);
+    const pos = n => { const i = ord.indexOf(n); return i < 0 ? 1e6 : i; };
+    return list.map((n, i) => [n, i]).sort((a, b) => (pos(a[0]) - pos(b[0])) || (a[1] - b[1])).map(x => x[0]); };
+})();
+</script>
+
 <script id="v520head">
 /* v520（12/3，Tim 502）：用工型式多三種——研發替代役、外籍勞工、建教生（「一般員工」＝原本的「正職」，不另外加）
    全系統的用工型式都讀同一份後臺設定；這裡確保那份設定裡有這三種（已經有、或 HR 停用過的就不動） */
@@ -1059,6 +1187,22 @@ function reqSeedOrgTree(mk){
   ];
 }
 /* RSLIB:END */
+/* CH-230（12/8，Tim）：台南廠（Site）示範職缺「製程工程師 26010190」——製造部／生產一課，負責 HR 許書瑜；不扣人力規劃名額。
+   組織資料裡有生產一課才加（跟 CH-228 加的台南廠一起出現）；職缺資料、組織樹各頁一份一樣 */
+(function(){
+  let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+  if(!f || !Array.isArray(f.units) || !f.units.some(u => u && u.name === "生產一課")) return;
+  try{ if(typeof REQ_SEED === "object" && REQ_SEED && !REQ_SEED["26010190"]) REQ_SEED["26010190"] = {"title": "製程工程師", "jobRole": "組裝製程", "jobSummary": "負責生產線製程參數設定與良率改善。", "jobDescription": "1. 生產線製程參數設定與監控\n2. 良率分析與製程改善\n3. 新產品試產導入與標準作業文件", "dept": "製造部／生產一課", "recruiter": "許書瑜", "target": 1, "remain": 1, "due": "2027/03/31", "status": "open", "openedDate": "2026-11-05", "location": "台南", "jobFamily": "工程", "subJobFamily": "製程工程", "grade": "T3", "shift": "輪班（三班制）", "skills": ["製程改善", "SPC 統計製程管制", "良率分析"], "reason": "new", "noHcSeat": true}; }catch(e){}
+  try{ if(typeof reqSeedOrgTree === "function" && !reqSeedOrgTree.__ch230){ const _t = reqSeedOrgTree;
+    reqSeedOrgTree = function(mk){ const t = _t.apply(this, arguments);
+      try{ const L = Array.isArray(t) ? t : [t]; const has = (list, n) => list.some(x => x && (x.name === n || has(x.children || [], n)));
+        if(!has(L, "生產一課")) L.push({ name:"台南廠", level:0, orgId:"org_tn", status:"active", supersededBy:null, supersededDate:null, children:[
+          { name:"製造部", level:1, orgId:"org_tn_mf", status:"active", supersededBy:null, supersededDate:null, children:[
+            { name:"生產一課", level:2, orgId:"org_tn_pr1", status:"active", supersededBy:null, supersededDate:null, reqs:[ mk("26010190","製程工程師","new","許書瑜",1,1,1,1,0,0,"open","2027/03/31") ] } ] } ] }); }catch(e){}
+      return t; };
+    reqSeedOrgTree.__ch230 = true; window.reqSeedOrgTree = reqSeedOrgTree; } }catch(e){}
+})();
+
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>應徵者首頁（原型）— 應徵者端（新版設計）</title>
@@ -5916,7 +6060,7 @@ function appCardHtml(c, v, r){
         <button class="ac-title" title="看職缺內容" onclick="go(${jsq('#job/' + encodeURIComponent(c.reqNo))})">${esc(r.title)}</button>
         <div class="ac-meta"><span>${esc(c.reqNo)}</span>${r.dept ? `<span>${esc((r.dept || "").split("／").pop())}</span>` : ""}${date !== "—" ? `<span>${esc(date)} 應徵</span>` : ""}</div>
       </div>
-      <div class="ac-side"><span class="pill ${tone}">${esc(v.label)}</span>${wd}</div>
+      <div class="ac-side">${tracker ? "" : `<span class="pill ${tone}">${esc(v.label)}</span>`   /* CH-234（12/8，Tim 514）：下方進度條已經標出目前在哪一步（例：審核中），右邊就不再重複一顆狀態標籤；沒有進度條的時候（剛送出、已結束：未錄取／已撤回…）才顯示 */}${wd}</div>
     </div>
     ${tracker || v.extra ? `<div class="ac-body">${tracker}${v.extra ? `<div class="ac-msg"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6M8 5.1v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>${esc(v.extra)}</span>${v.ivHref ? `<span class="ac-ivact"><a class="ac-go" href="${v.ivHref}">${v.ivOnline ? "查看 Teams 連結" : "查看面談資訊"}</a><a class="ac-chg" href="${v.changeHref}">更改時間或無法參加</a></span>` : ""}</div>` : ""}</div>` : ""}
   </div>`;
@@ -10685,6 +10829,12 @@ window.v478PromoteAll = function(list){ let n = 0; (list || []).forEach(c => { i
 .obp-idno{display:flex; align-items:center; gap:8px; margin-top:8px;} .obp-idno input{width:150px; padding:5px 8px; border:1px solid #E1DAD1; border-radius:6px; font-size:13px; letter-spacing:.5px;}
 .obp-dx{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:8px}
 </style>
+<script id="v1264">
+/* v1264（12/9，Tim 503）到職文件的大頭照改名「大頭照（製作識別證用）」＋規格說明。後臺存過的報到準備設定裡還是舊名「大頭照（2 吋）」的，一次換成新的 */
+(function(){ try{ const v = JSON.parse(localStorage.getItem("demo_onboard_cfg") || "null"); if(!v || !Array.isArray(v.docs)) return; let ch = false;
+  v.docs.forEach(d => { if(d && d.k === "photo" && d.n === "大頭照（2 吋）"){ d.n = "大頭照（製作識別證用）"; if(!d.note) d.note = "近 6 個月、正面、淺色背景、不戴帽子與墨鏡；請上傳電子檔（JPG／PNG），報到當天會用來製作識別證"; ch = true; } });
+  if(ch) localStorage.setItem("demo_onboard_cfg", JSON.stringify(v)); }catch(e){} })();
+</script>
 <script id="ch197core">
 /* ===== CH-197 共用（11/30，Tim：人選接受 Offer 後填報到資料）=====
    報到準備資料存在 demo_onboard_prep（每位人選一筆），設定存在 demo_onboard_cfg（後臺「應徵者端 → 報到準備」）。
@@ -10701,7 +10851,7 @@ window.v478PromoteAll = function(list){ let n = 0; (list || []).forEach(c => { i
     { k:"leave",  n:"前一份工作離職證明", need:true,  on:true, na:"目前沒有前一份工作（例如應屆畢業）" },
     { k:"exam",   n:"新進人員體檢報告",   need:true,  on:true, exam:true },
     { k:"bank",   n:"薪資轉帳存摺封面",   need:true,  on:true },
-    { k:"photo",  n:"大頭照（2 吋）",     need:true,  on:true },
+    { k:"photo",  n:"大頭照（製作識別證用）", need:true,  on:true, note:"近 6 個月、正面、淺色背景、不戴帽子與墨鏡；請上傳電子檔（JPG／PNG），報到當天會用來製作識別證" },   // v1264（12/9，Tim 503）
     { k:"cert",   n:"專業證照",           need:false, on:true }
   ];
   const NOTICE = "報到當天請於 09:00 前到報到地點，由 HR 帶領辦理手續\n請攜帶身分證正本、印章\n上午為新人訓練，下午由輔導員帶到單位\n公司提供午餐，當天請穿著輕便服裝";
@@ -10782,18 +10932,18 @@ window.v478PromoteAll = function(list){ let n = 0; (list || []).forEach(c => { i
     if(ct.fam) add((ex.fam || {})[ct.fam], ct.fam);
     return out;
   }
-  function missingDocs(c, data){ const f = (data || {}).f || {}; return docsFor(c).filter(x => x.need && !((f[x.k] || {}).na || ((f[x.k] || {}).file && (!x.exam || (f[x.k] || {}).date)))); }
+  function missingDocs(c, data){ const f = (data || {}).f || {}; return docsFor(c).filter(x => x.need && !((f[x.k] || {}).na || (f[x.k] || {}).file)); }
   function complete(k, data, c){
     const d = data || {};
     if(k === "acct") return !!(String(d.e1 || "").trim() && /^\d{4}$/.test(String(d.pin || "")));
     if(k === "pension") return d.rate !== undefined && d.rate !== null && d.rate !== "";
     if(k === "family") return d.none ? true : (Array.isArray(d.list) && d.list.length > 0 && d.list.every(famOk));
-    if(k === "docs") return missingDocs(c, d).length === 0 && /^[A-Za-z][A-Za-z0-9]{9}$/.test(String(d.idno || "").trim());   // v1219：本人身分證字號也要填
+    if(k === "docs") return missingDocs(c, d).length === 0 ;   // v1219 本人身分證字號 → CH-219（12/4，Tim 509）拿掉，不用填
     if(k === "notice") return !!d.read;
     return false;
   }
   // 體檢報告：檢查日期到報到日超過效期（預設 90 天）→ 要重交
-  function examExpired(c, data){
+  function examExpired(c, data){ return "";   // CH-219（12/4，Tim 509）：體檢不再填檢查日期、不檢查效期
     const x = docsFor(c).find(z => z.exam); if(!x) return "";
     const v = ((data || {}).f || {})[x.k] || {}; const ed = pd(v.date), od = onbDate(c);
     if(!ed || !od) return "";
@@ -10975,8 +11125,7 @@ window.v478PromoteAll = function(list){ let n = 0; (list || []).forEach(c => { i
         <div class="obp-dh"><b>${x.need ? "＊" : ""}${E(x.n)}</b>${(x.from || []).map(t => `<span class="obp-from">${E(t)}</span>`).join("")}${x.need ? "" : `<span class="obp-opt">選繳</span>`}</div>
         ${x.note ? `<div class="obp-mini">${E(x.note)}</div>` : ""}
         ${up}<input type="file" id="${id}" data-k="${E(x.k)}" onchange="obpPick(this)" hidden>
-        ${x.k === "id" ? `<label class="obp-mini obp-idno">＊本人身分證字號／居留證號 <input id="obpIdno" value="${E(d.idno || "")}" maxlength="10" placeholder="A123456789"></label>` : ""}
-        ${x.exam || x.na ? `<div class="obp-dx">${x.exam && !v.na ? `<label class="obp-mini">檢查日期 <input type="date" data-kd="${E(x.k)}" value="${E(v.date)}"></label>` : ""}${x.na ? `<label class="obp-mini"><input type="checkbox" data-kn="${E(x.k)}"${v.na ? " checked" : ""} onchange="obpNa()"> ${E(x.na)}</label>` : ""}</div>` : ""}</div>`; }).join("")}
+        ${x.na ? `<div class="obp-dx">${x.na ? `<label class="obp-mini"><input type="checkbox" data-kn="${E(x.k)}"${v.na ? " checked" : ""} onchange="obpNa()"> ${E(x.na)}</label>` : ""}</div>` : ""}</div>`; }).join("")}
       ${O.examExpired(c, d) ? `<div class="obp-warn">${E(O.examExpired(c, d))}</div>` : ""}`;
     if(k === "notice") return `<ul class="obp-ntc">${String(cf.notice || "").split("\n").filter(s => s.trim()).map(s => `<li>${E(s)}</li>`).join("")}</ul>
       <label class="obp-row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="obpRead"${d.read ? " checked" : ""}> 我已閱讀以上報到須知</label>`;
@@ -11392,5 +11541,800 @@ window.C211 = (function(){
   };
 })();
 </script>
+<style id="v1234css">
+/* v1235（12/5，Tim）：錄用通知書、等報到的樣子 */
+.obp-hd{position:relative;}
+.obp-offer{position:absolute; top:22px; right:24px; display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--nline, #E4DDD3); border-radius:8px; background:#fff; color:var(--nk1, #2B2420); font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap;}
+.obp-offer:hover{border-color:var(--nacc, #C9773B); color:var(--nacc-d, #A0522D);}
+.obp-offer svg{width:15px; height:15px;}
+.v1236key{margin-top:6px; font-size:14px; color:#2F6B4A;} .v1236key b{font-weight:700;}
+.v1236btn{display:inline-flex; align-items:center; padding:6px 12px; border:1px solid var(--nline, #E4DDD3); border-radius:8px; background:#fff; color:var(--nk1, #2B2420); font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap; margin-right:10px;}
+.v1236btn:hover{border-color:var(--nacc, #C9773B); color:var(--nacc-d, #A0522D);}
+.v1236hide{display:none !important;}
+.homehead > .btn.v1236link{background:none; border:none; box-shadow:none; color:var(--nacc-d, #A0522D); font-weight:600; padding:6px 0;}
+@media (max-width:640px){ .ac-side{flex-wrap:wrap; justify-content:flex-end; gap:6px;} .v1236btn{margin-right:0;} .obp-offer{position:static; float:right; margin:0 0 8px 8px;} .obp-hd .obp-t{clear:none;} }
+</style>
+<script id="v1234js">
+/* v1234（12/5，Tim）：應徵者首頁——
+   ・接受錄用後「查看錄用通知書」不算待辦：改放在報到準備卡片〔看錄用通知書〕、我的應徵那張職缺卡片〔錄用通知書〕
+   ・報到準備放進「我的待辦」第一張（HR 全部確認後才離開待辦，留在原本位置顯示「報到準備完成」）
+   ・進度改算「已填好」幾項：5／5 項已填好，按〔送出報到資料〕就完成 */
+(function(){
+  const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  const offerHref = c => c && c.offerRespondToken && Number(c.stage) >= 5 ? `錄用通知書_新版.html?token=${encodeURIComponent(c.offerRespondToken)}` : "";
+  if(typeof candView === "function"){
+    const _cv = candView;
+    candView = function(c){ const v = _cv.apply(this, arguments);
+      try{ if(v && Array.isArray(v.tasks) && Number(c.stage) === 5) v.tasks = v.tasks.filter(t => !(t && t.info && t.t === "查看錄用通知書")); }catch(e){}
+      return v; };
+  }
+  if(typeof appCardHtml === "function"){
+    const _ac = appCardHtml;
+    appCardHtml = function(c){ const h = _ac.apply(this, arguments);
+      try{ return h.replace('<div class="appcard ', `<div data-v1236="${Number(c.id)}" class="appcard `); }catch(e){}   // v1236：每張卡片記是哪一筆，畫好後照規則補「重點一行＋按鈕」
+      return h; };
+  }
+  function fix(){
+    try{
+      const O = window.OBP; const L = (typeof lsGet === "function" ? lsGet("demo_candidates", []) : JSON.parse(localStorage.getItem("demo_candidates") || "[]")) || [];
+      const cards = [...document.querySelectorAll(".obp-card")];
+      cards.forEach(card => {
+        const c = L.find(x => x && Number(x.id) === Number(card.getAttribute("data-obp"))); if(!c) return;
+        const u = offerHref(c), m = card.querySelector(".obp-m");
+        const hd = card.querySelector(".obp-hd");
+        if(u && hd && !hd.querySelector(".obp-offer")) hd.insertAdjacentHTML("afterbegin", `<a class="obp-offer" href="${u}" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 7.5h4.5M6 10h4.5" stroke="currentColor" stroke-width="1.3"/></svg>錄用通知書</a>`);
+        if(O && typeof O.summary === "function"){
+          const sm = O.summary(c), filled = sm.ready + sm.sent + sm.ok, all = sm.all;
+          const bar = card.querySelector(".obp-bar i"), bt = card.querySelector(".obp-bart");
+          if(bar) bar.style.width = Math.round(filled / all * 100) + "%";
+          if(bt) bt.textContent = sm.ok === all ? `${all}／${all} 項 HR 都確認了`
+            : sm.ready > 0 && filled === all && !sm.back ? `${filled}／${all} 項已填好，按〔送出報到資料〕就完成`
+            : `${filled}／${all} 項已填好${sm.sent ? `（其中 ${sm.sent} 項已送出，等 HR 確認）` : ""}${sm.back ? `・${sm.back} 項需補件` : ""}`;
+        }
+      });
+      // v1236（12/5，Tim 選 C）：有確定日期的狀態→職缺名稱下一行綠字重點＋右上按鈕，下方說明框拿掉；只是說明的照舊
+      document.querySelectorAll(".appcard[data-v1236]").forEach(card => {
+        if(card.dataset.v1236done) return; card.dataset.v1236done = "1";
+        const c = L.find(x => x && Number(x.id) === Number(card.getAttribute("data-v1236"))); if(!c) return;
+        let v = {}; try{ v = candView(c) || {}; }catch(e){}
+        const msg = card.querySelector(".ac-msg"), side = card.querySelector(".ac-side"), meta = card.querySelector(".ac-meta");
+        let key = "", btn = null, dropMsg = false;
+        const active = c.status === "active", st = Number(c.stage) || 0;
+        const task = re => (v.tasks || []).find(t => t && re.test(t.t || ""));
+        if(active && st === 5){
+          const d = window.OBP && OBP.onbDate(c), pl = (() => { const o = c.onboarding || {}; let r = {}; try{ r = loadReqs()[c.reqNo] || {}; }catch(e){} return o.reportPlace || o.location || (c.reqSnapshot || {}).location || r.location || ""; })();
+          if(d){ key = `<b>${E(OBP.md(d))}報到</b>${pl ? `・${E(pl)}` : ""}`; dropMsg = true; }
+          if(offerHref(c)) btn = { t:"錄用通知書", href: offerHref(c) };
+        } else if(active && st === 4 && c.postOfferStatus === "offer_sent"){
+          const t = task(/回覆錄用通知/); key = `<b>錄用通知待回覆</b>`; dropMsg = true;
+          if(t) btn = { t:"查看並回覆", href: t.href };
+        } else if(active && /^面談時間：/.test(v.extra || "")){
+          const m = String(v.extra).replace(/^面談時間：/, "").split("・");
+          key = `<b>${E(m[0])} 面談</b>${m[1] ? `・${E(String(m[1]).replace(/面(試|談)$/, ""))}` : ""}`; dropMsg = true;
+          if(v.ivHref) btn = { t:"面談資訊", href: v.ivHref };
+        } else if(active && task(/選擇.*面談時段/)){
+          btn = { t:"選擇時段", href: task(/選擇.*面談時段/).href };
+        } else if(st >= 6 && c.offerRespondToken){
+          btn = { t:"錄用通知書", href:`錄用通知書_新版.html?token=${encodeURIComponent(c.offerRespondToken)}` };
+        }
+        if(key && meta) meta.insertAdjacentHTML("afterend", `<div class="v1236key">${key}</div>`);
+        if(btn && side) side.insertAdjacentHTML("afterbegin", `<a class="v1236btn" href="${E(btn.href)}" ${String(btn.href).charAt(0) === "#" ? "" : `target="_blank" rel="noopener"`}>${E(btn.t)}</a>`);
+        if(dropMsg && msg) msg.remove();
+      });
+      // 接受錄用到報到這段期間不推薦職缺；右上〔搜尋更多職缺〕改成文字連結
+      if(L.some(c => c && c.status === "active" && Number(c.stage) === 5 && (typeof normEmail === "function" ? normEmail(c.email) === session() : true))){
+        document.querySelectorAll(".v1236hide").forEach(x => x.classList.remove("v1236hide"));
+        const rec = [...document.querySelectorAll("h2, .sect-t, .rec-h, div")].find(x => x.children.length < 4 && /^推薦給您的職缺/.test((x.textContent || "").trim()));
+        const box = rec && (rec.closest(".homerecs, .recs, section") || rec.parentElement);
+        if(box && box !== document.body && !box.querySelector(".obp-card, .applist")) box.classList.add("v1236hide");
+        const sb = document.querySelector(".homehead > .btn"); if(sb) sb.classList.add("v1236link");
+      }
+      // 還沒全部確認的放進「我的待辦」最上面
+      if(!cards.length) return;
+      const todo = cards.filter(card => !(window.OBP && (() => { const c = L.find(x => x && Number(x.id) === Number(card.getAttribute("data-obp"))); if(!c) return false; const s = OBP.summary(c); return s.ok === s.all; })()));
+      if(!todo.length) return;
+      let head = [...document.querySelectorAll(".sect-t")].find(x => x.textContent.trim() === "我的待辦");
+      if(!head){
+        const anchor = document.querySelector(".homehead"); if(!anchor) return;
+        head = document.createElement("div"); head.className = "sect-t"; head.textContent = "我的待辦";
+        const after = cards[cards.length - 1].nextSibling;
+        anchor.parentNode.insertBefore(head, after);
+      }
+      let at = head;
+      todo.forEach(card => { at.insertAdjacentElement("afterend", card); at = card; card.style.marginBottom = "12px"; });
+    }catch(e){ console.warn("v1234", e); }
+  }
+  if(typeof renderHome === "function"){
+    const _rh = renderHome;
+    renderHome = function(){ const r = _rh.apply(this, arguments); fix(); return r; };
+    window.renderHome = renderHome;
+    try{ if(document.querySelector(".homehead")) renderHome(); }catch(e){}   // 首頁已經畫好了（載入時先畫）就重畫一次
+  }
+})();
+</script>
+<script id="v1239obp">
+/* v1239（12/5，Tim 510 新人報到文件・第 2 批）報到準備共用規則升級——應徵者首頁、簽核收件匣、職缺詳情頁、後臺管理各一份，改這裡要四頁一起改
+   ・每項、每份文件有自己的截止：照共用設定／報到前 N 個工作天／報到後 N 個工作天／報到當天帶紙本（後臺「報到準備」設）
+   ・報到後才交、報到當天帶紙本的文件，不擋「送出報到資料」
+   ・雇用公司：「沿用標準＋多交」→ 多交那幾份；「使用自己的整套」→ 項目、文件、報到須知都換成那一套
+   ・HR 另外要求的文件存在 demo_onboard_prep[人選].reqs，標「HR 另外要求」 */
+(function(){
+  const O = window.OBP; if(!O || O.v1239) return;
+  const ENT0 = [{ id:"tw", short:"台灣公司" }, { id:"sh", short:"上海子公司" }, { id:"vn", short:"越南子公司" }];
+  const ents = () => { try{ if(typeof v909Ents === "function") return v909Ents(); }catch(e){} const a = O.J("demo_legal_entities", null); return Array.isArray(a) && a.length ? a : ENT0; };
+  const entName = id => { const e = ents().find(x => x && x.id === id); return e ? (e.short || e.name || id) : ""; };
+  // 這位人選是哪間雇用公司：有 v909（HR 頁）就照 v909；應徵者首頁沒有 → 職缺改過的、組織設的、都沒有就第一間
+  function entOf(c){
+    if(!c) return "";
+    try{ if(typeof v909EntityOfCand === "function"){ const r = v909EntityOfCand(c); if(r && r.id) return r.id; } }catch(e){}
+    const rq = (O.J("demo_req_entity", {}) || {})[c.reqNo];
+    if(rq && rq.entity && ents().some(x => x.id === rq.entity)) return rq.entity;
+    let dept = (c.reqSnapshot || {}).dept || c.dept || "";
+    if(!dept){ try{ if(typeof loadReqs === "function") dept = (loadReqs()[c.reqNo] || {}).dept || ""; }catch(e){} }
+    const map = O.J("demo_org_entity", {}) || {};
+    const parts = String(dept).split(/[／\/]/).map(s => s.trim()).filter(Boolean).reverse();
+    for(const p of parts) if(map[p] && ents().some(x => x.id === map[p])) return map[p];
+    return (ents()[0] || {}).id || "tw";
+  }
+  const raw = () => O.J("demo_onboard_cfg", {}) || {};
+  function own(c){ const R = raw(), id = entOf(c); return (R.entMode || {})[id] === "own" && (R.entOwn || {})[id] ? R.entOwn[id] : null; }
+  function itemOn(c, k){ const o = own(c); return !o || (o.items || {})[k] !== false; }
+  function itemsFor(c){ return O.ITEMS.filter(it => itemOn(c, it.k)); }
+  function noticeFor(c){ const o = own(c); return o && String(o.notice || "").trim() ? o.notice : O.cfg().notice; }
+  function reqsOf(c){ if(!c) return []; const r = O.get(c); return Array.isArray(r.reqs) ? r.reqs.filter(x => x && String(x.n || "").trim() && !x.off) : []; }
+  // 工作天往前／往後數
+  function wd(d, n, dir){ const x = new Date(d); while(n > 0){ x.setDate(x.getDate() + dir); if(x.getDay() !== 0 && x.getDay() !== 6) n--; } return x; }
+  // 截止：{ m:"before"|"after"|"onsite", d:日期（報到日沒定就 null） }
+  function dueOf(c, spec){
+    const s = (spec && spec.due) || {}, m = s.m || "common", od = O.onbDate(c), n = Math.max(0, parseInt(s.n, 10) || 0);
+    if(m === "onsite") return { m:"onsite", d: od };
+    if(m === "after") return { m:"after", d: od ? wd(od, n, 1) : null };
+    if(m === "before") return { m:"before", d: od ? wd(od, n, -1) : null };
+    return { m:"before", d: O.deadline(c) };
+  }
+  const itemSpec = k => (raw().items || {})[k] || {};
+  function itemDue(c, k){ return dueOf(c, itemSpec(k)); }
+  const _docsFor = O.docsFor;
+  function docsFor(c){
+    const o = own(c);
+    let out;
+    if(o){
+      out = (o.docs || []).filter(x => x && x.on !== false && String(x.n || "").trim()).map(x => Object.assign({}, x, { k: x.k || ("o:" + x.n), from:[] }));
+    } else {
+      out = _docsFor(c);
+      const ex = ((O.cfg().extra || {}).ent || {})[entOf(c)], tag = entName(entOf(c));
+      (Array.isArray(ex) ? ex : []).forEach(x => {
+        const n = String((x && x.n) || "").trim(); if(!n) return;
+        let d = out.find(z => z.n === n);
+        if(!d){ d = { k:"x:" + n, n, need:false, from:[], note:x.note || "", hr: !!x.hr }; out.push(d); }
+        d.need = d.need || !!x.need; if(tag && !d.from.includes(tag)) d.from.push(tag); if(x.note && !d.note) d.note = x.note;
+      });
+    }
+    reqsOf(c).forEach(x => {
+      const n = String(x.n).trim(); let d = out.find(z => z.n === n);
+      if(!d){ d = { k:"r:" + n, n, need: x.need !== false, from:[], note:x.note || "", hr: x.hr !== false, due: x.due || null, req:true }; out.push(d); }
+      else { d.need = true; d.req = true; }
+      if(!d.from.includes("HR 另外要求")) d.from.push("HR 另外要求");
+    });
+    out.forEach(d => { d.dueAt = c ? dueOf(c, d) : { m:"before", d:null }; });
+    return out;
+  }
+  const has = (f, x) => !!((f[x.k] || {}).na || (f[x.k] || {}).file);
+  // 送出前一定要上傳的（報到後才交、報到當天帶紙本的不算）
+  function missingDocs(c, data){ const f = (data || {}).f || {}; return docsFor(c).filter(x => x.need && x.dueAt.m === "before" && !has(f, x)); }
+  // 報到後還要交的（還沒上傳）
+  function laterDocs(c, data){ const f = (data || {}).f || {}; return docsFor(c).filter(x => x.need && x.dueAt.m === "after" && !has(f, x)); }
+  function onsiteDocs(c){ return docsFor(c).filter(x => x.dueAt.m === "onsite"); }
+  const _complete = O.complete;
+  function complete(k, data, c){ if(k === "docs") return missingDocs(c, data || {}).length === 0; return _complete(k, data, c); }
+  const _eff = O.eff;
+  function eff(c, rec, k){
+    if(!itemOn(c, k)) return { s:"na" };
+    const it = (rec.items || {})[k]; if(!it || !it.data) return { s:"none" };
+    if(k === "docs" && it.st !== "draft"){
+      const ms = missingDocs(c, it.data); if(ms.length && it.st !== "back") return { s:"back", why:`還要補交：${ms.map(x => x.n).join("、")}`, auto:true };
+    }
+    if(it.st === "back") return { s:"back", why: it.backWhy || "", by: it.backBy || "", at: it.backAt || "" };
+    if(it.st === "ok") return { s:"ok", by: it.okBy || "", at: it.okAt || "" };
+    if(it.st === "sent") return { s:"sent", at: it.sentAt || "" };
+    return { s: complete(k, it.data, c) ? "ready" : "fill" };
+  }
+  function summary(c){
+    const rec = O.get(c), L = itemsFor(c), st = L.map(it => eff(c, rec, it.k).s);
+    const n = s => st.filter(x => x === s).length;
+    return { rec, st, ok:n("ok"), sent:n("sent"), back:n("back"), ready:n("ready"), fill:n("fill"), none:n("none"), all: L.length, items: L };
+  }
+  O.LAB.na = "不用填";
+  Object.assign(O, { docsFor, missingDocs, laterDocs, onsiteDocs, complete, eff, summary, entOf, entName, own, itemOn, itemsFor, noticeFor, reqsOf, dueOf, itemDue, wd, v1239:true });
+})();
+</script>
+<style id="v1239css">
+.v39due{font-size:12.5px; font-weight:600; color:var(--nk3,#8C837C); margin-left:8px; white-space:nowrap;}
+.v39due.late{color:var(--ndang,#B23B3B);}
+.v39more{font-size:12.5px; color:var(--nk2,#57534E); margin-top:2px;}
+.v39tpl{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 0 0; font-size:12.5px; color:var(--nk2,#57534E);}
+.v39tpl a{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border:1px solid var(--nline,#E4DDD3); border-radius:8px; background:#fff; color:var(--nk1,#2B2420); font-weight:600; text-decoration:none;}
+.v39tpl a:hover{border-color:var(--nacc,#C9773B); color:var(--nacc-d,#A0522D);}
+.v39onsite{margin:6px 0 0; padding:8px 12px; border-radius:8px; background:#F7F3ED; font-size:13px; color:var(--nk2,#57534E);}
+.obp-from.v39req{background:#FBF0E7; color:#A0522D;}
+@media (max-width:640px){ .obp-it .v39due{display:block; margin-left:0;} .obp-dh{flex-wrap:wrap;} }
+</style>
+<script id="v1239cand">
+/* v1239（12/5，Tim 510 新人報到文件・第 2 批）應徵者首頁的報到準備：
+   ・每一項旁邊寫自己的期限；快到（剩 2 個工作天內）或過了才變紅
+   ・到職文件：有範本的放〔下載範本〕；報到當天帶紙本的不用上傳；HR 另外要求的標「HR 另外要求」
+   ・雇用公司用自己整套的：不用填的項目不出現，報到須知換成那一套的
+   ・報到後才要交的項目、文件不擋〔送出報到資料〕 */
+(function(){
+  const O = window.OBP; if(!O || !O.v1239 || typeof renderHome !== "function") return;
+  const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  const cands = () => { try{ return (typeof lsGet === "function" ? lsGet("demo_candidates", []) : JSON.parse(localStorage.getItem("demo_candidates") || "[]")) || []; }catch(e){ return []; } };
+  const candOf = id => cands().find(x => x && Number(x.id) === Number(id));
+  const md = d => d ? `${d.getMonth() + 1}/${d.getDate()}（${"日一二三四五六"[d.getDay()]}）` : "";
+  // 期限文字＋要不要紅色
+  function dueTxt(du){
+    if(!du || !du.d) return null;
+    const left = O.wdLeft(du.d), late = left !== null && left <= 2;
+    const t = du.m === "onsite" ? "報到當天" : du.m === "after" ? `報到後・${md(du.d)}前` : `${md(du.d)}前`;
+    return { t: left < 0 && du.m !== "onsite" ? `已過期限 ${md(du.d)}` : t, late };
+  }
+  // 到職文件這一項的期限：還沒交的、報到前要交的文件裡最早的那個
+  function docsDue(c, data){
+    const L = O.missingDocs(c, data || {}); const ds = (L.length ? L : O.docsFor(c).filter(x => x.dueAt.m === "before")).map(x => x.dueAt).filter(x => x && x.d);
+    ds.sort((a, b) => a.d - b.d); return ds[0] || null;
+  }
+  function fixCards(){
+    document.querySelectorAll(".obp-card[data-obp]").forEach(card => {
+      const c = candOf(card.getAttribute("data-obp")); if(!c) return;
+      const sm = O.summary(c), rec = sm.rec, pend = [];
+      let n = 0;
+      card.querySelectorAll(".obp-it").forEach(row => {
+        const b = row.querySelector("button[onclick*='obpOpen']"), m = b && (b.getAttribute("onclick") || "").match(/'(\w+)'\)/); if(!m) return;
+        const k = m[1];
+        if(!O.itemOn(c, k)){ row.remove(); return; }
+        n++;
+        const num = row.querySelector(".obp-n"); if(num && /^\d+$/.test(num.textContent.trim())) num.textContent = String(n);
+        const e = O.eff(c, rec, k); if(e.s === "ok" || e.s === "sent" || row.querySelector(".v39due")) return;
+        const data = ((rec.items || {})[k] || {}).data || {};
+        const du = k === "docs" ? docsDue(c, data) : O.itemDue(c, k), dt = dueTxt(du);
+        if(du && du.d) pend.push({ k, du, s:e.s });
+        const t = row.querySelector(".obp-x > b"); if(dt && t) t.insertAdjacentHTML("afterend", `<span class="v39due${dt.late ? " late" : ""}">${E(dt.t)}</span>`);
+      });
+      // 到職文件：報到後再交、報到當天帶紙本的寫在下面一行
+      const drow = [...card.querySelectorAll(".obp-it")].find(r => { const b = r.querySelector("button[onclick*='obpOpen']"); return b && /'docs'\)/.test(b.getAttribute("onclick") || ""); });
+      if(drow && !drow.querySelector(".v39more")){
+        const data = ((rec.items || {}).docs || {}).data || {}, later = O.laterDocs(c, data), onsite = O.onsiteDocs(c), x = drow.querySelector(".obp-x");
+        const lines = [];
+        if(later.length) lines.push(`報到後再交：${later.map(d => `${E(d.n)}${d.dueAt.d ? `（${md(d.dueAt.d)}前）` : ""}`).join("、")}`);
+        if(onsite.length) lines.push(`報到當天帶紙本：${onsite.map(d => E(d.n)).join("、")}`);
+        if(x && lines.length) x.insertAdjacentHTML("beforeend", lines.map(s => `<div class="v39more">${s}</div>`).join(""));
+        // 雇用公司用自己整套的：說明改成那一套的文件名稱
+        const dd = x && x.querySelector(".obp-d"), names = O.docsFor(c).map(d => d.n);
+        if(O.own(c) && dd && !dd.querySelector(".obp-why") && names.length) dd.textContent = names.slice(0, 4).join("、") + (names.length > 4 ? "等" : "");
+      }
+      // 上面那行：期限都一樣 → 「請在 X 前完成以下 N 項」；不一樣 → 寫最早的
+      const line = [...card.querySelectorAll(".obp-hd .obp-m")].find(x => /請在|已超過截止日/.test(x.textContent));
+      const before = pend.filter(p => p.du.m === "before").sort((a, b) => a.du.d - b.du.d);
+      if(line && before.length){
+        const first = before[0].du.d, same = before.every(p => +p.du.d === +first) && pend.length === before.length;
+        const left = O.wdLeft(first);
+        line.innerHTML = left < 0 ? `<span class="obp-late">已超過期限 ${md(first)}，請儘快完成</span>`
+          : (same ? `請在 <b>${md(first)}</b> 前完成以下 ${sm.all} 項` : `各項期限寫在旁邊，最早的是 <b>${md(first)}</b>`)
+            + (left <= 2 ? `　<span class="obp-late">${left === 0 ? "今天截止" : `只剩 ${left} 個工作天`}</span>` : "");
+      }
+      // 送出按鈕：還沒填的都是報到後才要交的 → 可以先送出填好的
+      const btn = card.querySelector(".obp-ft .btn[disabled]");
+      if(btn && sm.back === 0 && sm.ready > 0){
+        const open = sm.items.filter(it => ["none", "fill"].includes(O.eff(c, rec, it.k).s));
+        if(open.length && open.every(it => it.k !== "docs" && O.itemDue(c, it.k).m !== "before")){
+          btn.disabled = false; const fn = card.querySelector(".obp-ft .obp-fn"); if(fn) fn.textContent = `「${open.map(it => it.n).join("、")}」報到後再填就可以`;
+        }
+      }
+    });
+  }
+  const _rh = renderHome;
+  renderHome = function(){ const r = _rh.apply(this, arguments); try{ fixCards(); }catch(e){ console.warn("v1239", e); } return r; };
+  window.renderHome = renderHome;
+  if(document.querySelector(".obp-card")) try{ fixCards(); }catch(e){}
+
+  // ---- 填寫視窗：期限、範本、帶紙本、HR 另外要求、雇用公司自己的報到須知 ----
+  let cur = null;
+  const _open = window.obpOpen, _close = window.obpClose;
+  window.obpOpen = function(cid, k){ cur = { cid, k }; return _open.apply(this, arguments); };
+  window.obpClose = function(){ cur = null; return _close.apply(this, arguments); };
+  window.v39Tpl = function(cid, key){
+    const c = candOf(cid), d = c && O.docsFor(c).find(x => x.k === key), t = d && d.tpl; if(!t || !t.data) return false;
+    try{ const m = String(t.data).match(/^data:([^;,]*)(;base64)?,(.*)$/); if(!m) return false;
+      const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]), u8 = new Uint8Array(raw.length); for(let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      const u = URL.createObjectURL(new Blob([u8], { type: m[1] || "application/octet-stream" }));
+      const w = window.open(u, "_blank"); if(!w){ const a = document.createElement("a"); a.href = u; a.download = t.name || "範本"; document.body.appendChild(a); a.click(); a.remove(); } }catch(e){}
+    return false;
+  };
+  function fixModal(){
+    const md0 = document.querySelector("#obpOv .obp-md"); if(!md0 || md0.dataset.v39 || !cur) return;
+    md0.dataset.v39 = "1";
+    const c = candOf(cur.cid); if(!c) return;
+    if(cur.k === "notice"){
+      const ul = md0.querySelector(".obp-ntc"), t = O.noticeFor(c);
+      if(ul && t !== O.cfg().notice) ul.innerHTML = String(t || "").split("\n").filter(s => s.trim()).map(s => `<li>${E(s)}</li>`).join("");
+      return;
+    }
+    if(cur.k !== "docs"){
+      const du = dueTxt(O.itemDue(c, cur.k)), h = md0.querySelector(".obp-mh b");
+      if(du && h) h.insertAdjacentHTML("afterend", `<span class="v39due${du.late ? " late" : ""}">${E(du.t)}</span>`);
+      return;
+    }
+    const sub = md0.querySelector(".obp-sub"); if(sub) sub.textContent = "＊ 是必繳；後面有小標籤的，是依你的條件要多交的。";
+    const L = O.docsFor(c);
+    md0.querySelectorAll(".obp-doc[data-k]").forEach(el => {
+      const x = L.find(d => d.k === el.getAttribute("data-k")); if(!x) return;
+      const dh = el.querySelector(".obp-dh");
+      dh && dh.querySelectorAll(".obp-from").forEach(t => { if(t.textContent === "HR 另外要求") t.classList.add("v39req"); });
+      const dt = dueTxt(x.dueAt); if(dt && !x.need) dt.late = false; if(dh && dt) dh.insertAdjacentHTML("beforeend", `<span class="v39due${dt.late ? " late" : ""}">${E(dt.t)}</span>`);
+      const anchor = el.querySelector(".obp-mini") && el.querySelector(".obp-mini").parentElement === el && !el.querySelector(".obp-mini input") ? el.querySelector(".obp-mini") : dh;
+      if(x.tpl && x.tpl.name && anchor) anchor.insertAdjacentHTML("afterend", `<div class="v39tpl"><a href="#" onclick="return v39Tpl(${Number(c.id)}, '${E(x.k)}')">📄 下載範本：${E(x.tpl.name)}</a><span>請下載、簽名後上傳</span></div>`);
+      if(x.dueAt.m === "onsite"){
+        const dz = el.querySelector(".dropzone"); if(dz) dz.outerHTML = `<div class="v39onsite">報到當天帶紙本來，不用上傳</div>`;
+      }
+    });
+  }
+  new MutationObserver(() => { const m = document.querySelector("#obpOv .obp-md"); if(m && !m.dataset.v39) fixModal(); }).observe(document.body, { childList:true, subtree:true });
+})();
+</script>
+<script id="v1240obp">
+/* v1240（12/5，Tim 510 新人報到文件・第 3 批）報到準備共用規則再升級——應徵者首頁、簽核收件匣、職缺詳情頁、後臺管理各一份，改這裡要四頁一起改
+   ・後臺「HR 要確認」沒勾的：人選送出就算收到（不用 HR 一項一項按確認）；沒存過後臺新設定時，照後臺畫面上的預設（身分證、學歷、離職證明、體檢要確認）
+   ・HR 延長期限（要寫原因）：報到前要交的期限延到 HR 選的那天；存在 demo_onboard_prep[人選].ext
+   ・截止日改成「還沒交的裡面最早的那個」，HR 收件匣、職缺詳情頁、人選首頁看到的一樣
+   ・提醒信：HR 手動寄、截止前 2 個工作天系統自動寄一次（存在寄件紀錄 demo_outbox） */
+(function(){
+  const O = window.OBP; if(!O || !O.v1239 || O.v1240) return;
+  const HR_DEF = { id:true, edu:true, leave:true, exam:true };
+  const raw = () => O.J("demo_onboard_cfg", {}) || {};
+  const iso = d => d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
+  function hrDoc(d){ return d && d.hr !== undefined && d.hr !== null ? !!d.hr : (d && d.req ? true : !!HR_DEF[d && d.k]); }
+  function hrItem(c, k){
+    if(k === "docs") return O.docsFor(c).some(hrDoc);
+    const o = O.own(c), it = (raw().items || {})[k] || {};
+    return it.hr === true || !!(o && o.hr && o.hr[k]);
+  }
+  function ext(c){ const r = O.get(c); return r && r.ext && r.ext.d ? r.ext : null; }
+  function adj(c, du){
+    if(!du || du.m !== "before") return du;
+    const x = ext(c); if(!x) return du;
+    const d = O.pd(x.d); if(d && (!du.d || d > du.d)) return Object.assign({}, du, { d, ext:true });
+    return du;
+  }
+  const _docsFor = O.docsFor, _itemDue = O.itemDue, _deadline = O.deadline, _eff = O.eff;
+  O.docsFor = function(c){ const L = _docsFor(c); if(c) L.forEach(d => { d.dueAt = adj(c, d.dueAt); d.hrNeed = hrDoc(d); }); return L; };
+  O.itemDue = function(c, k){ return adj(c, _itemDue(c, k)); };
+  O.eff = function(c, rec, k){
+    const e = _eff(c, rec, k);
+    if(e.s === "sent" && !hrItem(c, k)) return { s:"ok", recv:true, at: e.at || "", by:"" };
+    return e;
+  };
+  O.summary = function(c){
+    const rec = O.get(c), L = O.itemsFor(c), es = L.map(it => O.eff(c, rec, it.k)), st = es.map(e => e.s);
+    const n = s => st.filter(x => x === s).length;
+    return { rec, st, ok:n("ok"), sent:n("sent"), back:n("back"), ready:n("ready"), fill:n("fill"), none:n("none"), all: L.length, items: L, recv: es.filter(e => e.recv).length };
+  };
+  // 還沒交的、報到前要交的裡面最早的期限（都交了就照共用設定）
+  let busy = false;
+  O.deadline = function(c){
+    if(busy) return _deadline(c);
+    busy = true;
+    try{
+      const rec = O.get(c), ds = [];
+      O.itemsFor(c).forEach(it => {
+        const e = O.eff(c, rec, it.k); if(e.s === "ok" || e.s === "sent") return;
+        if(it.k === "docs"){ const f = ((rec.items || {}).docs || {}).data || {}; O.docsFor(c).filter(d => d.need && d.dueAt.m === "before" && !((f.f || {})[d.k] || {}).file && !((f.f || {})[d.k] || {}).na).forEach(d => d.dueAt.d && ds.push(d.dueAt.d)); return; }
+        const du = O.itemDue(c, it.k); if(du && du.m === "before" && du.d) ds.push(du.d);
+      });
+      ds.sort((a, b) => a - b);
+      return ds[0] || adj(c, { m:"before", d:_deadline(c) }).d;
+    }finally{ busy = false; }
+  };
+  // 到報到日還缺什麼
+  function missing(c){
+    const rec = O.get(c), out = { items:[], docs:[], later:[], onsite:[] };
+    O.itemsFor(c).forEach(it => {
+      const e = O.eff(c, rec, it.k);
+      if(it.k === "docs"){
+        const data = ((rec.items || {}).docs || {}).data || {};
+        if(e.s === "back" && !e.auto) out.items.push({ n: it.n, s:"back" });
+        out.docs = O.missingDocs(c, data); out.later = O.laterDocs(c, data); out.onsite = O.onsiteDocs(c);
+        return;
+      }
+      if(["none", "fill", "ready", "back"].includes(e.s)) out.items.push({ n: it.n, s: e.s, due: O.itemDue(c, it.k) });
+    });
+    out.short = out.items.length + out.docs.length;
+    return out;
+  }
+  const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, m => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[m]);
+  function pushMail(m){ const L = O.J("demo_outbox", []) || []; if(L.some(x => x && x.id === m.id)) return false; L.push(m); O.S("demo_outbox", L.slice(-500)); return true; }
+  // 提醒信（HR 按〔寄提醒信〕或系統自動）
+  function remind(c, by, auto){
+    const ms = missing(c), dl = O.deadline(c), now = new Date().toISOString();
+    const li = ms.items.map(x => `<li>${E(x.n)}${x.s === "back" ? "（需補件）" : ""}</li>`).concat(ms.docs.map(d => `<li>${E(d.n)}</li>`)).join("");
+    const m = { id:`obrem_${c.id}_${now}`, kind:"onboardremind", ev:"onboardremind", cid:c.id, cand:c.name, to:c.email || c.name, role:"新人", at:now,
+      subject:`提醒：報到資料請在 ${dl ? O.md(dl) : "報到前"}完成`,
+      html:`${E(c.name)} 你好：<br>你的報到資料還有以下沒完成，請在 <b>${dl ? O.md(dl) : "報到前"}</b> 前到應徵者首頁「報到準備」完成：<ul>${li || "<li>（目前都交了）</li>"}</ul>`,
+      foot: auto ? "這封是系統在截止前 2 個工作天自動寄出的。" : `由 HR ${by || ""} 寄出。` };
+    pushMail(m);
+    const rec = O.get(c); rec.rem = (rec.rem || []).concat([{ at:now, by: auto ? "" : (by || ""), auto: !!auto, d: iso(dl) }]); O.put(c, rec);
+    return m;
+  }
+  // 截止前 2 個工作天，還有沒交的 → 自動寄一次（同一個截止日只寄一次）
+  function autoRemind(){
+    try{ if(window.top !== window.self) return 0; }catch(e){ return 0; }
+    let n = 0;
+    (O.J("demo_candidates", []) || []).filter(c => c && c.status === "active" && Number(c.stage) === 5 && O.acceptedAt(c)).forEach(c => {
+      const ms = missing(c); if(!ms.short) return;
+      const dl = O.deadline(c), left = O.wdLeft(dl); if(!dl || left === null || left < 0 || left > 2) return;
+      const rec = O.get(c); if((rec.rem || []).some(r => r.auto && r.d === iso(dl))) return;
+      remind(c, "", true); n++;
+    });
+    return n;
+  }
+  // HR 請他多交一份文件
+  function addReq(c, x, by){
+    const rec = O.get(c), now = new Date().toISOString();
+    rec.reqs = (rec.reqs || []).concat([{ n:String(x.n).trim(), need: x.need !== false, note:x.note || "", hr: x.hr !== false, due:x.due || null, by, at:now }]);
+    rec.log = (rec.log || []).concat([{ at:now, by, k:"req", n:x.n }]);
+    O.put(c, rec);
+    pushMail({ id:`obreq_${c.id}_${now}`, kind:"onboardreq", ev:"onboardreq", cid:c.id, cand:c.name, to:c.email || c.name, role:"新人", at:now,
+      subject:`HR 請你多交一份文件：${x.n}`, html:`${E(c.name)} 你好：<br>報到還需要請你多交「<b>${E(x.n)}</b>」${x.note ? `（${E(x.note)}）` : ""}，請到應徵者首頁「報到準備」→ 到職文件上傳。`, foot:`由 HR ${by || ""} 寄出。` });
+  }
+  // HR 延長期限（要寫原因）
+  function setExt(c, d, why, by){
+    const rec = O.get(c), now = new Date().toISOString();
+    rec.ext = { d, why, by, at:now };
+    rec.log = (rec.log || []).concat([{ at:now, by, k:"ext", d, why }]);
+    O.put(c, rec);
+    pushMail({ id:`obext_${c.id}_${now}`, kind:"onboardext", ev:"onboardext", cid:c.id, cand:c.name, to:c.email || c.name, role:"新人", at:now,
+      subject:`報到資料期限延到 ${O.md(O.pd(d))}`, html:`${E(c.name)} 你好：<br>你的報到資料期限已延到 <b>${O.md(O.pd(d))}</b>，請在這天前到應徵者首頁「報到準備」完成。`, foot:`由 HR ${by || ""} 寄出。` });
+  }
+  Object.assign(O, { hrDoc, hrItem, ext, missing, remind, autoRemind, addReq, setExt, iso, v1240:true });
+})();
+</script>
+<script id="v1240cand">
+/* v1240（12/5，Tim 510 第 3 批）應徵者首頁：後臺「HR 要確認」沒勾的項目，送出就顯示「已收到」（不是「HR 已確認」） */
+(function(){
+  const O = window.OBP; if(!O || !O.v1240 || typeof renderHome !== "function") return;
+  const cands = () => O.J("demo_candidates", []) || [];
+  function fix(){
+    document.querySelectorAll(".obp-card[data-obp]").forEach(card => {
+      const c = cands().find(x => x && Number(x.id) === Number(card.getAttribute("data-obp"))); if(!c) return;
+      const rec = O.get(c);
+      card.querySelectorAll(".obp-it").forEach(row => {
+        const b = row.querySelector("button[onclick*='obpOpen']"), m = b && (b.getAttribute("onclick") || "").match(/'(\w+)'\)/); if(!m) return;
+        const e = O.eff(c, rec, m[1]), p = row.querySelector(".obp-pill"); if(e.recv && p) p.textContent = "已收到";
+      });
+      const fin = card.querySelector(".obp-fin"); if(fin && O.summary(c).recv) fin.textContent = "✓ 報到資料都收到了，報到日見！";
+    });
+  }
+  const _rh = renderHome;
+  renderHome = function(){ const r = _rh.apply(this, arguments); try{ fix(); }catch(e){} return r; };
+  window.renderHome = renderHome;
+  // 首頁第一次畫面在報到規則升級（v1239、v1240）載入前就畫好了 → 載入完重畫一次，照新規則
+  if(document.querySelector(".homehead")) try{ renderHome(); }catch(e){}
+  let cur = null; const _o = window.obpOpen;
+  window.obpOpen = function(cid, k){ cur = { cid, k }; return _o.apply(this, arguments); };
+  new MutationObserver(() => {
+    const n = document.querySelector("#obpOv .obp-okn"); if(!n || n.dataset.v40 || !cur) return; n.dataset.v40 = "1";
+    const c = cands().find(x => x && Number(x.id) === Number(cur.cid)); if(!c) return;
+    if(O.eff(c, O.get(c), cur.k).recv) n.textContent = "已收到。如果要修改，存檔後這一項要重新送出。";
+  }).observe(document.body, { childList:true, subtree:true });
+})();
+</script>
+<script id="v1241obp">
+/* v1241（12/6，Tim 510 新人報到文件・報到之後）——應徵者首頁、簽核收件匣、職缺詳情頁、後臺管理各一份，改這裡要四頁一起改
+   ・報到後才要交的文件：已報到的人逾期 → 只通知負責的 HR（收件匣「報到後文件」）
+   ・文件保存：後臺選「報到完成後 N 天刪除檔案」→ 報到資料都確認完、報到後的文件也交齊，過 N 天就刪掉上傳的檔案（填的資料留著）
+   ・「只能看」的報到資料畫面：不用 HR 確認的寫「已收到」；檔案刪掉了寫「已依保存設定刪除」 */
+(function(){
+  const O = window.OBP; if(!O || !O.v1240 || O.v1241) return;
+  const raw = () => O.J("demo_onboard_cfg", {}) || {};
+  const ENDED = ["rejected", "withdrawn", "missed", "declined"];
+  const hired = c => !!c && !ENDED.includes(c.status) && (c.status === "hired" || Number(c.stage) >= 6);
+  const docsData = c => (((O.get(c).items || {}).docs || {}).data) || {};
+  // 報到後才要交、還沒交的；已過期限的
+  function laterOf(c){ return O.laterDocs(c, docsData(c)); }
+  // 只算報到前有在系統交過到職文件的人（舊的示範已報到人選沒有報到資料，不算）
+  function tracked(c){ const r = O.get(c); return !!(r && r.items && r.items.docs && r.items.docs.data); }
+  function overdue(c){ return laterOf(c).filter(d => d.dueAt.d && O.wdLeft(d.dueAt.d) < 0); }
+  // 報到資料都好了（每項都確認／收到，報到後的文件也交齊）
+  function done(c){ const s = O.summary(c); return s.all > 0 && s.ok === s.all && !laterOf(c).length; }
+  function purge(){
+    try{ if(window.top !== window.self) return 0; }catch(e){ return 0; }
+    const k = raw().keep || {}; if(k.m !== "del") return 0;
+    const days = Math.max(1, parseInt(k.days, 10) || 30), now = new Date();
+    let n = 0;
+    (O.J("demo_candidates", []) || []).filter(hired).forEach(c => {
+      if(!O.acceptedAt(c)) return;
+      const rec = O.get(c); if(rec.purgedAt || !rec.items || !rec.items.docs || !done(c)) return;
+      const ts = Object.values(rec.items).map(it => it && (it.okAt || it.sentAt)).filter(Boolean).map(x => new Date(x)).concat([O.onbDate(c)].filter(Boolean));
+      const base = new Date(Math.max.apply(null, ts.map(d => +d))); base.setDate(base.getDate() + days);
+      if(now < base) return;
+      rec.purgedAt = now.toISOString(); rec.purgeDays = days;
+      rec.log = (rec.log || []).concat([{ at: rec.purgedAt, k:"purge", days }]);
+      O.put(c, rec); n++;
+    });
+    return n;
+  }
+  Object.assign(O, { hired, tracked, laterOf, overdue, done, purge, v1241:true });
+  // 「只能看」的報到資料（職缺詳情頁、收件匣已簽核歷程）
+  if(window.C207 && typeof window.C207.body === "function"){
+    const _b = window.C207.body;
+    window.C207.body = function(c){
+      const h = _b.apply(this, arguments);
+      try{
+        if(!c || !window.C207.canSee(c)) return h;
+        const rec = O.get(c), t = document.createElement("div"); t.innerHTML = h;
+        t.querySelectorAll(".c207sec[data-k]").forEach(sec => {
+          const e = O.eff(c, rec, sec.getAttribute("data-k"));
+          if(e.s === "na"){ sec.remove(); return; }
+          if(e.recv){ const p = sec.querySelector(".c207p"), s = sec.querySelector(".c207sub"); if(p) p.textContent = "已收到"; if(s) s.textContent = `人選 ${String(e.at || "").slice(5, 10).replace("-", "/")} 送出`; }
+        });
+        if(rec.purgedAt){
+          const d = t.querySelector('.c207sec[data-k="docs"] .c207docs');
+          if(d){ d.querySelectorAll(".c207f").forEach(a => { const s = document.createElement("span"); s.className = "c207mut"; s.textContent = "已刪除"; a.replaceWith(s); });
+            d.insertAdjacentHTML("afterbegin", `<div class="c207note">上傳的檔案已依保存設定（報到完成後 ${rec.purgeDays || ""} 天）於 ${String(rec.purgedAt).slice(5, 10).replace("-", "/")} 刪除</div>`); }
+        }
+        return t.innerHTML;
+      }catch(e){ return h; }
+    };
+  }
+  try{ purge(); }catch(e){}
+})();
+</script>
+<style id="v1241css">
+.v41card .obp-it{align-items:center;}
+.v41card .v41f{font-size:13px; color:#57534E;}
+</style>
+<script id="v1241cand">
+/* v1241（12/6，Tim 510）應徵者首頁：已經報到的人，報到後才要交的文件還沒交（或交了等 HR 確認），「我的待辦」放一張「報到後還要交的文件」 */
+(function(){
+  const O = window.OBP; if(!O || !O.v1241 || typeof renderHome !== "function") return;
+  const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  const mine = () => { try{ return (myApplications() || []).filter(c => O.hired(c) && O.acceptedAt(c) && O.tracked(c)); }catch(e){ return []; } };
+  const md = d => d ? O.md(d) : "";
+  function card(c){
+    const rec = O.get(c), e = O.eff(c, rec, "docs"), later = O.laterOf(c), f = ((((rec.items || {}).docs || {}).data || {}).f) || {};
+    const L = O.docsFor(c).filter(d => d.dueAt.m === "after");
+    if(!later.length && !["ready", "sent", "back"].includes(e.s)) return "";
+    if(!L.length) return "";
+    const rows = L.map(d => {
+      const v = f[d.k] || {}, left = d.dueAt.d ? O.wdLeft(d.dueAt.d) : null;
+      const st = v.file ? `<span class="v41f">📎 ${E(v.file)}</span>` : d.dueAt.d ? `<span class="v39due${left !== null && left <= 2 ? " late" : ""}">${left < 0 ? `已過期限 ${md(d.dueAt.d)}` : `${md(d.dueAt.d)}前`}</span>` : "";
+      return `<div class="obp-it"><span class="obp-n">${v.file ? "✓" : "·"}</span><div class="obp-x"><b>${E(d.n)}</b>${st}${d.note ? `<div class="obp-d">${E(d.note)}</div>` : ""}</div></div>`;
+    }).join("");
+    let r = {}; try{ r = loadReqs()[c.reqNo] || {}; }catch(e){}
+    const t = (r.title || c.reqTitle || "") + (r.dept ? "・" + String(r.dept).split("／").pop() : "");
+    const ft = e.s === "sent" ? `<span class="obp-fn">已送出，等 HR 確認</span>`
+      : e.s === "back" ? `<span class="obp-fn obp-late">HR 退回：${E(e.why || "")}</span><button class="btn" onclick="obpOpen(${Number(c.id)}, 'docs')">修改</button>`
+      : e.s === "ready" ? `<button class="btn" onclick="obpOpen(${Number(c.id)}, 'docs')">上傳</button><button class="btn btn-primary" onclick="obpSubmit(${Number(c.id)})">送出給 HR</button>`
+      : `<button class="btn btn-primary" onclick="obpOpen(${Number(c.id)}, 'docs')">上傳</button>`;
+    return `<div class="obp-card v41card" data-v41="${Number(c.id)}"><div class="obp-hd"><div class="obp-t">報到後還要交的文件</div><div class="obp-m">${E(t)}</div></div>${rows}<div class="obp-ft" style="display:flex; gap:8px; align-items:center; justify-content:flex-end">${ft}</div></div>`;
+  }
+  function fix(){
+    document.querySelectorAll(".v41card").forEach(x => x.remove());
+    const html = mine().map(card).filter(Boolean); if(!html.length) return;
+    let head = [...document.querySelectorAll(".sect-t")].find(x => x.textContent.trim() === "我的待辦");
+    if(!head){
+      const anchor = document.querySelector(".homehead"); if(!anchor) return;
+      head = document.createElement("div"); head.className = "sect-t"; head.textContent = "我的待辦";
+      anchor.insertAdjacentElement("afterend", head);
+    }
+    head.insertAdjacentHTML("afterend", html.join("").replace(/class="obp-card v41card"/g, 'class="obp-card v41card" style="margin-bottom:12px"'));
+  }
+  const _rh = renderHome;
+  renderHome = function(){ const r = _rh.apply(this, arguments); try{ fix(); }catch(e){ console.warn("v1241", e); } return r; };
+  window.renderHome = renderHome;
+  if(document.querySelector(".homehead")) try{ fix(); }catch(e){}
+})();
+</script>
+<script id="v1242obp">
+/* v1242（12/6，Tim 510 新人報到文件・第 4 批）AI 帶入——應徵者首頁、簽核收件匣、職缺詳情頁、後臺管理各一份，改這裡要四頁一起改
+   ・身分證、存摺、體檢報告上傳後，AI 先辨識帶入欄位，人選確認／修改（原型是模擬辨識）
+   ・存在 demo_onboard_prep[人選].items.docs.data.f[文件].ai = { v:{欄位:值}, o:{欄位:AI 原本讀到的}, at }
+   ・HR 看得到人選改過哪些欄位；系統自動比對（姓名、戶名跟應徵資料一樣嗎、體檢有沒有過期） */
+(function(){
+  const O = window.OBP; if(!O || !O.v1241 || O.v1242) return;
+  const SPEC = {
+    id:   [["name", "姓名"], ["idno", "身分證字號"], ["birth", "出生日期"], ["addr", "戶籍地址"]],
+    bank: [["bank", "銀行"], ["branch", "分行"], ["acct", "帳號"], ["holder", "戶名"]],
+    exam: [["date", "檢查日期"], ["org", "檢查機構"]]
+  };
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // 模擬 AI 讀到的值（真的系統是辨識上傳的檔案）
+  function read(c, k){
+    const n = Number(c.id) || 1, seed = String(n * 7919 + 12345678).slice(-8);
+    if(k === "id") return { name: c.name || "", idno: (c.gender === "女" ? "B2" : "A1") + seed, birth: c.birth || c.birthday || "1995-03-12", addr: c.address || "新竹市東區光復路二段 101 號" };
+    if(k === "bank") return { bank:"國泰世華銀行", branch:"新竹分行", acct:`${seed.slice(0, 4)}-${seed.slice(4)}-${String(n).padStart(4, "0")}`, holder: c.name || "" };
+    if(k === "exam"){ const d = new Date(); d.setDate(d.getDate() - 20); return { date: iso(d), org:"新竹馬偕紀念醫院" }; }
+    return {};
+  }
+  const changed = ai => ai && ai.v && ai.o ? Object.keys(ai.v).filter(f => String(ai.v[f] || "").trim() !== String(ai.o[f] || "").trim()) : [];
+  // 系統自動比對
+  function checks(c, k, ai){
+    const v = (ai && ai.v) || {}, out = [], nm = String(c.name || "").replace(/\s/g, "");
+    if(k === "id" && v.name) out.push(String(v.name).replace(/\s/g, "") === nm ? { ok:true, t:"姓名和應徵資料一樣" } : { ok:false, t:`姓名「${v.name}」和應徵資料「${c.name}」不一樣` });
+    if(k === "id" && v.idno && !/^[A-Z][12]\d{8}$/.test(String(v.idno).toUpperCase())) out.push({ ok:false, t:"身分證字號格式不對" });
+    if(k === "bank" && v.holder) out.push(String(v.holder).replace(/\s/g, "") === nm ? { ok:true, t:"戶名就是本人" } : { ok:false, t:`戶名「${v.holder}」不是本人` });
+    if(k === "exam" && v.date){ const d = O.pd(v.date), od = O.onbDate(c); if(d && od){ const lim = new Date(od); lim.setMonth(lim.getMonth() - 3); out.push(d >= lim ? { ok:true, t:"報到前 3 個月內的體檢" } : { ok:false, t:"檢查日期超過報到前 3 個月" }); } }
+    return out;
+  }
+  Object.assign(O, { AI_SPEC: SPEC, aiRead: read, aiChanged: changed, aiChecks: checks, v1242:true });
+})();
+</script>
+<style id="v1242css">
+.v42ai{margin:10px 0 2px; padding:12px 14px; border:1px solid #E7DCF3; border-radius:10px; background:#FBF9FE;}
+.v42ai .hd{display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:#5B3F86; margin-bottom:8px;}
+.v42ai .hd small{font-weight:500; color:#7C6A93;}
+.v42ai .f{display:grid; grid-template-columns:96px 1fr; gap:8px; align-items:center; margin:6px 0; font-size:13px; color:#57534E;}
+.v42ai .f input{font:inherit; font-size:13.5px; border:1px solid #DDD3C8; border-radius:8px; padding:6px 9px; background:#fff; width:100%; box-sizing:border-box;}
+.v42ai .f.chg input{border-color:#C9773B; background:#FFF8F1;}
+.v42ai .f em{grid-column:2; font-style:normal; font-size:12px; color:#A0522D; margin-top:-4px;}
+.v42ai .ing{font-size:13px; color:#7C6A93;}
+.v42tag{display:inline-block; font-size:11px; font-weight:700; padding:1px 7px; border-radius:6px; background:#EFE7FA; color:#5B3F86;}
+@media (max-width:640px){ .v42ai .f{grid-template-columns:1fr;} .v42ai .f em{grid-column:1;} }
+</style>
+<script id="v1242cand">
+/* v1242（12/6，Tim 510 第 4 批）應徵者首頁到職文件：身分證、存摺、體檢報告上傳後，AI 先帶入欄位（標「AI 帶入」），人選確認／修改；改過的寫原本 AI 讀到什麼 */
+(function(){
+  const O = window.OBP; if(!O || !O.v1242 || typeof window.obpOpen !== "function") return;
+  const E = s => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  const cand = cid => (O.J("demo_candidates", []) || []).find(x => x && Number(x.id) === Number(cid));
+  let cur = null, draft = {}, busy = {};   // draft[文件] = { v, o, at }；busy[文件] = 辨識中
+  const _open = window.obpOpen, _save = window.obpSave, _close = window.obpClose, _rm = window.obpRmFile;
+  window.obpOpen = function(cid, k){
+    cur = { cid, k }; draft = {}; busy = {};
+    if(k === "docs"){ const c = cand(cid), f = c ? ((((O.get(c).items || {}).docs || {}).data || {}).f || {}) : {}; Object.keys(O.AI_SPEC).forEach(d => { if(f[d] && f[d].ai) draft[d] = JSON.parse(JSON.stringify(f[d].ai)); }); }
+    return _open.apply(this, arguments);
+  };
+  window.obpClose = function(){ cur = null; return _close.apply(this, arguments); };
+  window.obpRmFile = function(k){ delete draft[k]; delete busy[k]; return _rm.apply(this, arguments); };
+  window.v42In = function(k, f, el){ if(draft[k]){ draft[k].v[f] = el.value; const row = el.closest(".f"); const chg = String(el.value).trim() !== String(draft[k].o[f] || "").trim(); row.classList.toggle("chg", chg); const em = row.querySelector("em"); if(em) em.style.display = chg ? "" : "none"; } };
+  function block(c, k){
+    if(busy[k]) return `<div class="v42ai"><div class="ing">✨ AI 辨識中…</div></div>`;
+    const a = draft[k]; if(!a) return "";
+    return `<div class="v42ai"><div class="hd"><span class="v42tag">AI 帶入</span>請確認，有錯直接改<small></small></div>
+      ${O.AI_SPEC[k].map(([f, lab]) => { const chg = String(a.v[f] || "").trim() !== String(a.o[f] || "").trim();
+        return `<label class="f${chg ? " chg" : ""}"><span>${E(lab)}</span><input value="${E(a.v[f])}" oninput="v42In('${k}', '${f}', this)"${f === "date" || f === "birth" ? ' type="date"' : ""}><em style="${chg ? "" : "display:none"}">你改過・AI 讀到：${E(a.o[f] || "（空白）")}</em></label>`; }).join("")}</div>`;
+  }
+  function decorate(){
+    const md = document.querySelector("#obpOv .obp-md"); if(!md || !cur || cur.k !== "docs" || md.dataset.v42) return;
+    md.dataset.v42 = "1";
+    const c = cand(cur.cid); if(!c) return;
+    const sub = md.querySelector(".obp-sub"); if(sub && !md.querySelector(".v42note")) sub.insertAdjacentHTML("afterend", `<div class="obp-mini v42note">身分證、存摺、體檢報告上傳後，系統會用 AI 先讀出欄位，請你確認；讀到的資料只用在報到。</div>`);
+    md.querySelectorAll(".obp-doc[data-k]").forEach(el => {
+      const k = el.getAttribute("data-k"); if(!O.AI_SPEC[k]) return;
+      const has = !!el.querySelector(".filechip");
+      if(!has){ delete draft[k]; return; }
+      if(!draft[k] && !busy[k]){
+        busy[k] = true;
+        setTimeout(() => { busy[k] = false; const o = O.aiRead(c, k); draft[k] = { v: Object.assign({}, o), o, at: new Date().toISOString() }; const w = document.querySelector(`#obpOv .obp-doc[data-k="${k}"] .v42slot`); if(w) w.innerHTML = block(c, k); }, 900);
+      }
+      el.insertAdjacentHTML("beforeend", `<div class="v42slot">${block(c, k)}</div>`);
+    });
+  }
+  new MutationObserver(() => { const m = document.querySelector("#obpOv .obp-md"); if(m && !m.dataset.v42) decorate(); }).observe(document.body, { childList:true, subtree:true });
+  // 存檔：原本的存好後，把 AI 欄位一起存進去；只改了 AI 欄位也要存成草稿
+  window.obpSave = function(){
+    const c0 = cur && cur.k === "docs" ? cand(cur.cid) : null, d0 = JSON.parse(JSON.stringify(draft)), cid = cur && cur.cid;
+    const r = _save.apply(this, arguments);
+    try{
+      const ov = document.getElementById("obpOv"); if(!c0 || (ov && ov.style.display !== "none")) return r;   // 沒存成（例如必填沒填）
+      const c = cand(cid), rec = O.get(c), it = (rec.items || {}).docs; if(!it || !it.data) return r;
+      const f = it.data.f = it.data.f || {}; let diff = false;
+      Object.keys(O.AI_SPEC).forEach(k => {
+        const want = f[k] && f[k].file && d0[k] ? d0[k] : null, have = f[k] && f[k].ai ? f[k].ai : null;
+        if(JSON.stringify(want) !== JSON.stringify(have)){ diff = true; if(f[k]){ if(want) f[k].ai = want; else delete f[k].ai; } }
+      });
+      if(diff){ if(it.st !== "draft"){ if(it.st === "back"){ it.hist = (it.hist || []).concat([{ back: it.backWhy, by: it.backBy, at: it.backAt }]); } it.st = "draft"; } it.savedAt = new Date().toISOString(); O.put(c, rec); renderHome(); }
+    }catch(e){ console.warn("v1242", e); }
+    return r;
+  };
+})();
+</script>
+<style id="v535css">
+.v535via{margin-top:6px; font-size:12.5px; color:#2F6B4F; background:#EAF4EE; border:1px solid #BFDCCB; border-radius:8px; padding:6px 10px; line-height:1.6;}
+</style>
+<script id="v535js">
+/* ===== v535（12/7，Tim）應徵管道記得到是哪個平台
+   ・「您是怎麼知道這個職缺的」選項改成跟後臺「應徵管道」同一份（分類分組；停用的不出現）；內部推薦那個管道寫「內部同仁推薦」（照舊要填推薦人）
+   ・送出時記成後臺的那個管道，職缺頁、報表中心分得出 104、1111、LinkedIn…
+   ・從各平台專屬連結（網址帶 ?ch=管道）進來：自動幫他選好，寫一句「從 ○○ 的連結進來，已幫您選好」，不對可以改 ===== */
+(function(){
+  const CATS0 = [
+    { id:"cat_self", name:"主動應徵", active:true }, { id:"cat_hr", name:"HR 主動搜尋", active:true }, { id:"cat_ref", name:"內部推薦", active:true },
+    { id:"cat_hh", name:"獵頭推薦", active:true }, { id:"cat_campus", name:"招募活動", active:true }, { id:"cat_mgr", name:"主管自行接洽", active:true }, { id:"cat_pool", name:"人才庫", active:true }];
+  const LIST0 = [
+    {id:"rc_website", name:"公司官網", cat:"cat_self"}, {id:"rc_104", name:"104人力銀行", cat:"cat_self"}, {id:"rc_1111", name:"1111人力銀行", cat:"cat_self"},
+    {id:"rc_cake", name:"CakeResume", cat:"cat_self"}, {id:"rc_linkedin", name:"LinkedIn 職缺刊登", cat:"cat_self"},
+    {id:"rc_linkedin_search", name:"LinkedIn 搜尋", cat:"cat_hr"}, {id:"rc_network", name:"人脈開發／社群活動", cat:"cat_hr"},
+    {id:"rc_referral", name:"內部推薦", cat:"cat_ref"}, {id:"rc_headhunter", name:"獵頭代招", cat:"cat_hh"},
+    {id:"rc_campus", name:"校園徵才", cat:"cat_campus"}, {id:"rc_evc_school", name:"校園活動", cat:"cat_campus"}, {id:"rc_evc_brand", name:"雇主品牌招募活動", cat:"cat_campus"}, {id:"rc_evc_intern", name:"實習計畫", cat:"cat_campus"},
+    {id:"rc_mgrdirect", name:"主管自行接洽", cat:"cat_mgr"}, {id:"rc_pool_invite", name:"人才庫邀約", cat:"cat_pool"}].map(c => Object.assign({ active:true }, c));
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const REF = "內部同仁推薦", OTHER = "其他";
+  window.v535Cats = () => { const c = J("demo_channel_cats", null); return (Array.isArray(c) && c.length ? c : CATS0).filter(x => x && x.active !== false); };
+  window.v535Chans = () => { const l = J("demo_recruit_channels", null); return (Array.isArray(l) && l.length ? l : LIST0).filter(x => x && x.active !== false); };
+  // 應徵者看到的名稱：內部推薦分類的管道寫「內部同仁推薦」（照舊要填推薦人）
+  const shown = ch => ch.cat === "cat_ref" ? REF : ch.name;
+  window.v535Groups = function(){
+    const cats = v535Cats(), chans = v535Chans(), out = [];
+    cats.forEach(k => { const L = chans.filter(c => c.cat === k.id); if(L.length) out.push({ cat:k, items:[...new Set(L.map(shown))] }); });
+    const orphan = chans.filter(c => !cats.some(k => k.id === c.cat)); if(orphan.length) out.push({ cat:{ id:"", name:"其他管道" }, items:orphan.map(shown) });
+    return out;
+  };
+  window.v535Find = function(name){
+    if(!name || name === OTHER) return null;
+    const chans = v535Chans();
+    if(name === REF) return chans.find(c => c.cat === "cat_ref") || null;
+    return chans.find(c => c.name === name) || null;
+  };
+  // 從專屬連結進來：記住是哪個管道（30 天）
+  const VK = "demo_portal_ch";
+  try{ const q = new URLSearchParams(location.search).get("ch"); if(q) localStorage.setItem(VK, JSON.stringify({ ch:q, at:Date.now() })); }catch(e){}
+  window.v535Via = function(){ const v = J(VK, null); if(!v || !v.ch || Date.now() - (v.at || 0) > 30 * 864e5) return null; return v535Chans().find(c => c.id === v.ch) || null; };
+  if(typeof recSourcesFor === "function"){
+    const r0 = recSourcesFor;
+    recSourcesFor = window.recSourcesFor = function(no, d){
+      const old = r0.apply(this, arguments), rec = old.includes(REC_SOURCE);
+      const via = v535Via();
+      if(d && d.info && !d.info.source && via){ d.info.source = shown(via); d.info.v535via = via.id; }
+      const flat = []; v535Groups().forEach(g => g.items.forEach(x => { if(!flat.includes(x)) flat.push(x); }));
+      if(!flat.includes(OTHER)) flat.push(OTHER);
+      return rec ? [REC_SOURCE].concat(flat) : flat;
+    };
+  }
+  // 下拉選單分組（分類）＋從連結進來的那一句
+  function groupSelect(){
+    const s = document.querySelector('select[data-path="info.source"]'); if(!s || s.dataset.v535) return;
+    const val = s.value, rec = [...s.options].some(o => o.value === REC_SOURCE), esc = x => String(x).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    const opt = x => `<option value="${esc(x)}"${x === val ? " selected" : ""}>${esc(x)}</option>`;
+    const used = new Set();
+    let h = `<option value="">請選擇</option>` + (rec ? opt(REC_SOURCE) : "");
+    v535Groups().forEach(g => { const it = g.items.filter(x => !used.has(x)); it.forEach(x => used.add(x)); if(it.length) h += `<optgroup label="${esc(g.cat.name)}">${it.map(opt).join("")}</optgroup>`; });
+    h += `<optgroup label="其他">${opt(OTHER)}</optgroup>`;
+    s.innerHTML = h; s.value = val; s.dataset.v535 = "1";
+    const via = v535Via();
+    const fld = s.closest(".fld") || s.parentElement;
+    if(via && fld && !fld.querySelector(".v535via") && val === shown(via)) fld.insertAdjacentHTML("beforeend", `<div class="v535via">從 ${esc(via.name)} 的連結進來，已幫您選好；不對可以改</div>`);
+  }
+  try{ new MutationObserver(() => { try{ groupSelect(); }catch(e){} }).observe(document.body, { childList:true, subtree:true }); }catch(e){}
+  // 送出：記成後臺的那個管道
+  if(typeof buildCandidate === "function"){
+    const b0 = buildCandidate;
+    buildCandidate = window.buildCandidate = function(no, d){
+      const c = b0.apply(this, arguments);
+      try{
+        const src = d && d.info && d.info.source, ch = v535Find(src);
+        if(c && ch){
+          c.chanId = ch.id;
+          c.src = ch.cat === "cat_ref" ? "內部推薦" : ch.cat === "cat_campus" ? "校園徵才" : ch.cat === "cat_self" ? "主動應徵" : ((v535Cats().find(k => k.id === ch.cat) || {}).name || "主動應徵");
+          const via = v535Via(); if(via && via.id === ch.id) c.chanVia = "專屬連結";
+        }
+      }catch(e){ console.warn("v535", e); }
+      return c;
+    };
+  }
+})();
+</script>
+<style id="ch231zoom">
+/* CH-231（12/8，Tim）：整頁放大比例跟著畫面寬度調整——應徵者端（原本 1.3 倍）
+   小筆電（例：1366 螢幕縮放 125%、1920 縮放 150%）少放大一點，避免右邊被切掉、字疊在一起；
+   一般筆電（1366 以上）、1920 螢幕維持原本大小；外接大螢幕（2K 以上）多放大一點，不再縮在中間一小塊。
+   手機（900 以下）、列印、嵌在別頁裡的視窗都不動。 */
+@media screen and (min-width:901px) and (max-width:1199.98px){ html:root:not(.v459embed){ zoom:1.1; --pz:1.1; } }
+@media screen and (min-width:1200px) and (max-width:1339.98px){ html:root:not(.v459embed){ zoom:1.2; --pz:1.2; } }
+@media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.3; --pz:1.3; } }
+@media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.5; --pz:1.5; } }
+</style>
+<style id="ch234css">/* CH-234：右邊沒有狀態標籤時，按鈕（面談資訊、撤回應徵）靠右，手機上也不會孤單貼在左邊 */
+.appcard .ac-side:not(:has(.pill)){justify-content:flex-end;}
+</style>
 </body>
 </html>
