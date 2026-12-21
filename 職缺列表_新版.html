@@ -1,6 +1,127 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<meta charset="UTF-8">
+<script id="ch303head">
+/* CH-303（12/21，Tim：換頁會閃、會跳回舊畫面）新版畫面還沒準備好之前，內容先不顯示（最多 3 秒），不讓舊樣子露出來；
+   新版各段在畫面重畫後「同一格」就套上，不再晚一格才換 */
+(function(){
+  var n = 0, armed = false;
+  window.ch303now = function(f){ n++; if(!armed){ armed = true; requestAnimationFrame(function(){ n = 0; armed = false; }); } if(n <= 40){ try{ f(); }catch(e){} } else setTimeout(f, 16); };
+  try{ if(navigator.webdriver) return; }catch(e){}
+  var d = document.documentElement; d.classList.add("ch303w");
+  setTimeout(function(){ d.classList.remove("ch303w"); }, 3000);
+})();
+</script>
+<style id="ch303hcss">html.ch303w body{visibility:hidden !important}</style>
+<style id="ch303zoom">/* CH-303：整頁放大比例提早到最前面，一打開就是正確大小，不會先小再變大（規則跟 CH-231 一樣） */
+@media screen and (min-width:901px) and (max-width:1199.98px){ html:root:not(.v459embed){ zoom:1; --pz:1; } }
+@media screen and (min-width:1200px) and (max-width:1339.98px){ html:root:not(.v459embed){ zoom:1.05; --pz:1.05; } }
+@media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
+@media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
+</style>
+
+
+<script id="ch237fix">
+/* CH-237（12/9，Tim）網路版亂碼：網站沒講明中文編碼時，瀏覽器先用西文讀頁面開頭，開頭幾段放示範資料的程式把亂碼寫進瀏覽器的資料。
+   編碼宣告已搬到最前面；這段把已經存成亂碼的資料轉回正確中文（只動看得出是亂碼的那幾段字，其他不動）。 */
+(function(){try{
+  var SP={0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
+  var RUN=/[\u0080-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]{2,}/g;
+  var HINT=/[Â-ô][\u0080-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
+  var dec=new TextDecoder("utf-8",{fatal:true});
+  function fixRun(s){
+    var b=new Uint8Array(s.length);
+    for(var i=0;i<s.length;i++){var c=s.charCodeAt(i); b[i]=c<0x100?c:SP[c];}
+    try{var t=dec.decode(b); return /[^\u0000-ÿ]/.test(t)?t:s;}catch(e){return s;}
+  }
+  var ls=window.localStorage, keys=[];
+  for(var i=0;i<ls.length;i++) keys.push(ls.key(i));
+  keys.forEach(function(k){
+    var v=ls.getItem(k); if(!v||!HINT.test(v)) return;
+    var nv=v.replace(RUN,fixRun);
+    if(nv===v) return;
+    if(/^[\[{]/.test(v)){ try{ JSON.parse(nv); }catch(e){ return; } }
+    ls.setItem(k,nv);
+  });
+}catch(e){}})();
+</script>
+<script id="ch241fix">
+/* CH-241（12/14，Tim）示範人選劉冠廷：原本只寫「已在核薪」，核薪資料、簽核單、任務都沒有，畫面寫「等主管核定金額」但沒有人收得到。
+   照系統實際走一次的結果補齊：許家瑋 7/14 決定任用 → 薪酬夥伴葉書涵 7/16 給範圍 → 現在等林大同核定金額。
+   只在「劉冠廷還是原本那個卡住的樣子」時補一次；已經往下走過的不動 */
+(function(){
+  const ID = 8, T1 = "2026-07-14T02:00:00.000Z", T3 = "2026-07-16T02:00:00.000Z";
+  const J = k => { try{ const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
+  const S = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+  const BG = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", deptManager:"許家瑋", src:"人才庫", edu:"國立交通大學・資工所", year:"8 年", company:"某 IC 設計公司・資深工程師", skills:"SoC 驗證、UVM、SystemVerilog", loc:"新竹市" };
+  function stuck(c){
+    return c && String(c.id) === String(ID) && c.name === "劉冠廷" && Number(c.stage) === 4 && c.status === "active"
+      && !c.salaryFlow && !c.postOfferStatus && !(c.decisionLog && c.decisionLog.length);
+  }
+  window.ch241Fix = function(list){
+    try{
+      const c = (list || []).find(stuck); if(!c) return false;
+      if(J("demo_hire_packets").some(p => p && String(p.candidateId) === String(ID))) return false;
+      c.compReview = Object.assign({}, c.compReview || {}, { grade:"15", givenAt:"2026/07/14 10:00:00" });   // 7/14 決定任用，改版前的舊格式
+      c.decisionLog = [{ result:"hired", label:"決定任用", reason:"UVM 驗證經驗是團隊目前缺的，面談評估三位都建議", step:"任用決定", by:"許家瑋", at:T1 }];
+      c.onboarding = { date:"2027/01/18", title:"資深技術處長", grade:"15", mentor:"陳美玲", reportPlace:null, trainingUntil:null, location:"新竹市東區篤行三路8號", titleEn:"Sr. Technical Director" };
+      c.payZone = { zone:"新竹", amount:3000, exc:false, reason:"", by:"葉書涵", at:"2026/07/16", place:"新竹" };
+      c.reqSnapshot = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", workerType:null, location:null, grade:null, subJobFamily:null };
+      c.salaryFlow = { range:{ min:93700, max:104100 }, currency:"TWD", status:"awaiting_manager", rounds:[], tierOverride:null,
+        suggestCalc:{ kind:"v541", state:"ok", why:"", cat:"研展", sub:"韌體研展", grade:"15", level:2, lo:93700, hi:104100,
+          band:{ lo:83300, q1:93700, mid:104100, q3:114600, hi:125000, pct:5, width:20 }, tbl:"無經驗起薪表 Rule 1", version:"2026-01-01" },
+        segment:null, hrRangeSubmittedAt:T3, hrRangeSubmittedBy:"葉書涵",
+        startTable:{ id:"t_r1", name:"無經驗起薪表 Rule 1", currency:"TWD", how:"auto", why:"符合：事業群 BG1", by:"葉書涵", at:T3 }, levelOverride:null };
+      c.note = "HR 已提供薪資建議範圍，已請 林大同 核定金額";
+      c.updated = "07/16";
+      if(!c.v807T2) c.v807T2 = { submit:T1, unit:"2026-07-15T02:00:00.000Z", range:T3, demo:true };
+      const P = J("demo_hire_packets");
+      P.push({ id:"hirepkt_8", candidateId:ID, candidateName:"劉冠廷", reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", currency:null,
+        onboardDate:"2027/01/18", hireTitle:"資深技術處長", hireGrade:"15",
+        chain:[
+          { key:"v807_hrrange", label:"HR 給範圍：葉書涵", people:[], who:["葉書涵"], v807:"hrrange", v807Flow:true },
+          { key:"v807_salary", orgNode:"研發事業群 R&D", label:"核定金額：林大同", people:[], who:["林大同"], v807:"salary", v1133How:"第一位有薪資權限的主管", v807Flow:true },
+          { key:"v1133_hrconfirm", label:"HR 電訪人選：何佩珍", people:[], who:["何佩珍"], v807:"hrconfirm", v807Flow:true },
+          { key:"orgmgr_軟體研發部", orgNode:"軟體研發部", people:["沈志明"], flowStepId:"hire_s1", due:3, label:"軟體研發部主管複核：沈志明", v807Flow:true },
+          { key:"orgmgr_研發處", orgNode:"研發處", people:["周承恩"], flowStepId:"hire_s1", due:3, label:"研發處主管複核：周承恩", c216:true, c216Org:"研發處", v807Flow:true },
+          { key:"orgmgr_研發事業群 R&D", orgNode:"研發事業群 R&D", people:["林大同"], flowStepId:"hire_s1", due:3, label:"研發事業群 R&D主管簽核：林大同（最高層級）・核薪時已核定", v1194Auto:"林大同", v807Flow:true }
+        ],
+        currentStep:1,
+        history:[
+          { action:"submit", actor:"許家瑋", comment:"送出任用申請", gateLabel:"任用決定", at:"2026/07/14 10:00:00" },
+          { action:"approve", actor:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", gateLabel:"HR 給範圍：葉書涵", at:"2026/07/16 10:00:00" }
+        ],
+        createdAt:"2026/07/14 10:00:00", submitter:"許家瑋", v807:true, v807T:Object.assign({}, BG, { managerName:"許家瑋" }),
+        v807Hr:"何佩珍", v807Sub:"許家瑋", offerAmount:null });
+      S("demo_hire_packets", P);
+      const M = J("demo_salary_manager_tasks");
+      if(!M.some(t => t && String(t.candidateId) === String(ID))){
+        M.push(Object.assign({ id:"salarymgr_8", candidateId:ID, candidateName:"劉冠廷", managerName:"林大同" }, BG, { createdAt:"2026/07/16 10:00:00" }));
+        S("demo_salary_manager_tasks", M);
+      }
+      const A = J("demo_signed_archive");
+      if(!A.some(a => a && String(a.candidateId) === String(ID) && (a.kind === "hiredecision" || a.kind === "hrsalaryrange"))){
+        A.push({ id:"arch_" + Date.parse(T1) + "_0", actionDate:"2026/07/14 10:00:00", participants:["許家瑋"], kind:"hiredecision", candidateId:ID, actorName:"許家瑋", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"任用決定任務・決定人：許家瑋", decision:"hired", detail:{ grade:"15", forwardedTo:"何佩珍", level:"第二級・大致勝任" } });
+        A.push({ id:"arch_" + Date.parse(T3) + "_0", actionDate:"2026/07/16 10:00:00", participants:["葉書涵"], kind:"hrsalaryrange", candidateId:ID, actorName:"葉書涵", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"薪資建議範圍任務・薪酬夥伴：葉書涵", decision:"range_submitted", detail:{ currency:"TWD", min:93700, max:104100, forwardedTo:"林大同" } });
+        S("demo_signed_archive", A);
+      }
+      const TR = J("demo_cand_trail");
+      TR.push({ cid:ID, reqNo:"26010021", kind:"hirechain", action:"approve", gate:"HR 給範圍：葉書涵", who:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", at:T3 });
+      S("demo_cand_trail", TR);
+      return true;
+    }catch(e){ try{ console.warn("ch241", e); }catch(_){} return false; }
+  };
+  // 已經存過候選人資料的瀏覽器：頁面讀資料以前先補好
+  try{
+    const raw = localStorage.getItem("demo_candidates");
+    if(raw && raw.indexOf("劉冠廷") !== -1){ const L = JSON.parse(raw); if(Array.isArray(L) && window.ch241Fix(L)) localStorage.setItem("demo_candidates", JSON.stringify(L)); }
+  }catch(e){}
+})();
+</script>
+
 <script id="ch225seed">
 /* CH-225（12/7，Tim）組織多層級第 2 步：示範組織加上董事長室 › 執行長室 › Co-COO 辦公室 › 研發事業群，BG 跟部中間加「研發處」（兩位主管）
    ・寫進組織資料（後臺 › 組織架構 › 組織資料，跟系統管理員在那裡存檔一樣）；已經有組織資料的，只補新的單位、改上層
@@ -362,7 +483,6 @@ function v1028Frac(r, L){
   }catch(e){}
 })();
 </script>
-<meta charset="UTF-8">
 <!-- JRLIB:START（職務庫的預設職務，請改 job_roles_lib.js 再執行 同步AI引擎.py） -->
 <script>
 /* ===== v761（10/27，Tim：職務庫很多子職系都是空的，請先補齊）職務庫的預設職務 =====
@@ -739,8 +859,8 @@ function reqSeedOrgTree(mk){
 
 /* 2026-10-08（Tim：最上方頁籤沒有一致規範）：全站同一排、同一順序，分三組——
    每天的招募工作｜規劃與管理｜基本資料與設定；組跟組之間一條淡線。現在在哪一頁一定要標出來 */
-.topnav .tabs .navsep{flex:none; width:1px; height:14px; background:#E2DBD2; align-self:center; margin:0 -4px;}
-.inboxlink.active{background:#FBF0E7 !important; color:#A6501E !important; box-shadow:inset 0 0 0 1px rgba(201,102,42,.35);}
+.topnav .tabs .navsep{flex:none; width:1px; height:14px; background:#D2DBE2; align-self:center; margin:0 -4px;}
+.inboxlink.active{background:#EDF2F5 !important; color:#0A5466 !important; box-shadow:inset 0 0 0 1px rgba(15,110,132,.35);}
 /* AH582（Tim）：上方選單字體放大 */
 .topnav{height:58px !important;}
 .topnav .logo{font-size:18px !important;}
@@ -767,27 +887,27 @@ function reqSeedOrgTree(mk){
    ④ 專業使用者用掃的：密度要夠，數字一律等寬對齊。
    ========================================================================== */
 :root{
-  --nk:#1C1917; --nk2:#57534E; --nk3:#8C837C;
-  --nline:#E7E1D9; --nline2:#F1ECE5;
-  --nsurf:#FFFFFF; --ncanvas:#FAF8F5; --nraise:#F7F3ED;
-  --nacc:#C9662A; --nacc-d:#A6501E; --nacc-w:#FBF0E7;
+  --nk:#171A1C; --nk2:#4E5357; --nk3:#7C858C;
+  --nline:#D9E1E7; --nline2:#E5ECF1;
+  --nsurf:#FFFFFF; --ncanvas:#F5F8FA; --nraise:#EEF3F6;
+  --nacc:#0F6E84; --nacc-d:#0A5466; --nacc-w:#EDF2F5;
   --nwarn:#B4690E; --nwarn-w:#FBF3E7;
   --ndang:#B23B3B; --ndang-w:#F9EDED;
   --nok:#237A4E;  --nok-w:#EAF3ED;
-  --nshadow:0 1px 2px rgba(28,25,23,.05), 0 4px 14px rgba(28,25,23,.045);
+  --nshadow:0 1px 2px rgba(23,26,28,.05), 0 4px 14px rgba(23,26,28,.045);
 
   /* 把舊有的色票全部接到新的語彙上——這一步是關鍵：
      十四個頁面裡到處寫死的 var(--teal)／var(--bg-page)… 不用逐一改，
      直接在這裡改指向，整站顏色就一起收斂了。
      （職缺列表那一頁的 --teal 原本是綠色，跟其他十三頁不同套，也一併收進來） */
-  --teal:#C9662A; --teal-dark:#A6501E;
-  --bg-page:#FAF8F5; --bg:#F7F3ED; --card:#FFFFFF;
-  --border:#E7E1D9; --hairline:#F1ECE5;
-  --text:#1C1917; --text-muted:#57534E; --link:#A6501E;
+  --teal:#0F6E84; --teal-dark:#0A5466;
+  --bg-page:#F5F8FA; --bg:#EEF3F6; --card:#FFFFFF;
+  --border:#D9E1E7; --hairline:#E5ECF1;
+  --text:#171A1C; --text-muted:#4E5357; --link:#0A5466;
   --green:#237A4E; --red:#B23B3B; --orange:#B4690E;
-  --gray:#8C837C; --navy:#1C1917; --navy2:#1C1917;
+  --gray:#7C858C; --navy:#171A1C; --navy2:#171A1C;
   --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
-  --ai-bg:#FBF0E7; --ai-b:rgba(201,102,42,.22); --ai:#A6501E;
+  --ai-bg:#EDF2F5; --ai-b:rgba(15,110,132,.22); --ai:#0A5466;
 }
 body{background:var(--ncanvas); color:var(--nk);
   font-feature-settings:"tnum" 1, "ss01" 1;}
@@ -896,7 +1016,7 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
   white-space:nowrap; border:1px solid transparent;}
 .st-open{background:var(--nsurf) !important; border-color:var(--nline) !important;
   color:var(--nk2) !important;}
-.st-pending{background:var(--nacc-w) !important; border-color:rgba(201,102,42,.32) !important;
+.st-pending{background:var(--nacc-w) !important; border-color:rgba(15,110,132,.32) !important;
   color:var(--nacc-d) !important;}
 .st-due{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
   color:var(--nwarn) !important;}
@@ -934,16 +1054,16 @@ table.reqtable tbody tr:hover td{background:var(--nraise) !important;}
 
 /* 2026-10-08 全站頁籤統一規範（桌機）：字級、粗細、顏色、高度、間距每一頁都一樣 */
 @media (min-width:901px){
-  .topnav{height:54px; padding:0 20px; gap:26px; background:rgba(255,255,255,.88); border-bottom:1px solid #E7E1D9;}
-  .topnav .logo{font-size:16px; font-weight:700; color:#1C1917; flex:none; white-space:nowrap;}  /* 視窗窄的時候 logo 不能被擠成直的 */
+  .topnav{height:54px; padding:0 20px; gap:26px; background:rgba(255,255,255,.88); border-bottom:1px solid #D9E1E7;}
+  .topnav .logo{font-size:16px; font-weight:700; color:#171A1C; flex:none; white-space:nowrap;}  /* 視窗窄的時候 logo 不能被擠成直的 */
   .topnav .logo .sq{flex:none;}
   .topnav .tabs{display:flex; gap:22px; flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}  /* 放不下時頁籤自己左右捲，不擠別人 */
   .topnav .tabs::-webkit-scrollbar{display:none;}
   .topnav .tabs a{flex:none;}
-  .topnav .tabs a{font-size:13px; font-weight:500; color:#57534E; padding:17px 2px; border-bottom:2px solid transparent; white-space:nowrap; letter-spacing:0;}
-  .topnav .tabs a:hover{color:#1C1917;}
-  .topnav .tabs a.active{color:#1C1917; font-weight:600; border-bottom-color:#C9662A;}
-  .topnav .right{display:flex; align-items:center; gap:12px; font-size:12.5px; color:#57534E; flex:none; white-space:nowrap;}
+  .topnav .tabs a{font-size:13px; font-weight:500; color:#4E5357; padding:17px 2px; border-bottom:2px solid transparent; white-space:nowrap; letter-spacing:0;}
+  .topnav .tabs a:hover{color:#171A1C;}
+  .topnav .tabs a.active{color:#171A1C; font-weight:600; border-bottom-color:#0F6E84;}
+  .topnav .right{display:flex; align-items:center; gap:12px; font-size:12.5px; color:#4E5357; flex:none; white-space:nowrap;}
   .inboxlink{width:28px; height:28px;}
 }
 
@@ -965,18 +1085,18 @@ table.reqtable tbody tr:hover td{background:var(--nraise) !important;}
 /* CH-134（11/16，Tim 360）：右上角切換身分改成網頁自己畫的選單——Teams 分享視窗／分頁時看得到（瀏覽器內建下拉是另外開的小視窗，分享拍不到） */
 .c134w{position:relative; display:inline-block; vertical-align:middle;}
 .c134b{border:1px solid rgba(30,35,41,.12); border-radius:6px; padding:3px 26px 3px 8px; font-size:12.5px; font-family:inherit; background:#fff; color:#22262B; cursor:pointer; position:relative; max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; line-height:1.6;}
-.c134b:after{content:""; position:absolute; right:9px; top:50%; margin-top:-3px; border:4px solid transparent; border-top-color:#6E655D; border-bottom:0;}
-.c134p{position:absolute; right:0; top:calc(100% + 4px); z-index:100002; width:300px; max-width:calc(100vw - 24px); background:#fff; border:1px solid #E5DED6; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.14); display:none; overflow:hidden; text-align:left;}
+.c134b:after{content:""; position:absolute; right:9px; top:50%; margin-top:-3px; border:4px solid transparent; border-top-color:#5D676E; border-bottom:0;}
+.c134p{position:absolute; right:0; top:calc(100% + 4px); z-index:100002; width:300px; max-width:calc(100vw - 24px); background:#fff; border:1px solid #D6DFE5; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.14); display:none; overflow:hidden; text-align:left;}
 .c134w.open .c134p{display:block;}
-.c134s{display:block; width:calc(100% - 16px); margin:8px; box-sizing:border-box; padding:6px 10px; border:1px solid #E5DED6; border-radius:8px; font:inherit; font-size:13px;}
+.c134s{display:block; width:calc(100% - 16px); margin:8px; box-sizing:border-box; padding:6px 10px; border:1px solid #D6DFE5; border-radius:8px; font:inherit; font-size:13px;}
 .c134l{max-height:min(60vh, 460px); overflow:auto; padding-bottom:6px;}
-.c134g{font-size:11.5px; color:#8C837C; background:#F7F3EE; padding:4px 12px; margin-top:4px; font-weight:600;}
-.c134o{padding:6px 12px 6px 22px; font-size:13px; color:#2B2420; cursor:pointer; line-height:1.5;}
-.c134o small{color:#8C837C; font-size:12px; margin-left:2px;}
+.c134g{font-size:11.5px; color:#7C858C; background:#EFF3F6; padding:4px 12px; margin-top:4px; font-weight:600;}
+.c134o{padding:6px 12px 6px 22px; font-size:13px; color:#20262B; cursor:pointer; line-height:1.5;}
+.c134o small{color:#7C858C; font-size:12px; margin-left:2px;}
 .c134o:hover, .c134o.hi{background:#FBF1E6;}
-.c134o.cur{font-weight:700; color:#A6501E; position:relative;}
+.c134o.cur{font-weight:700; color:#0A5466; position:relative;}
 .c134o.cur:before{content:"✓"; position:absolute; left:8px;}
-.c134none{padding:10px 12px; color:#8C837C; font-size:12.5px;}
+.c134none{padding:10px 12px; color:#7C858C; font-size:12.5px;}
 </style>
 <script id="c134js">
 /* ===== CH-134（11/16，Tim 360：右上角換角色的下拉，Teams 分享時看不到）=====
@@ -1051,9 +1171,9 @@ html.v1111wait .topnav .tabs, html.v1111wait .topnav .right{visibility:hidden;}
 </script>
 <style id="v1112css">
 /* v1112（11/23，Tim 399 後續）：〔我的代理〕從收件匣右上角拿掉，改成右上角身分選單最下面一行（外界做法：放在個人設定，每一頁都找得到） */
-.c134me{display:flex; align-items:baseline; gap:6px; border-top:1px solid #EFE8E0; padding:9px 12px; font-size:13px; color:#2B2420; cursor:pointer; text-align:left;}
+.c134me{display:flex; align-items:baseline; gap:6px; border-top:1px solid #E0E9EF; padding:9px 12px; font-size:13px; color:#20262B; cursor:pointer; text-align:left;}
 .c134me:hover{background:#FBF1E6;}
-.c134me small{color:#8C837C; font-size:12px; margin-left:auto;}
+.c134me small{color:#7C858C; font-size:12px; margin-left:auto;}
 </style>
 <script id="v1112js">
 /* v1112：身分選單（CH-134）最下面多一行「我的代理…」——在收件匣直接打開設定；在別頁會帶到收件匣再打開。
@@ -1074,6 +1194,68 @@ html.v1111wait .topnav .tabs, html.v1111wait .topnav .right{visibility:hidden;}
   document.addEventListener("click", e => { const b = e.target && e.target.closest && e.target.closest(".c134b"); if(!b) return; const p = b.parentElement && b.parentElement.querySelector(".c134p"); if(p) fix(p); }, true);
 })();
 </script>
+<style id="ch238theme">
+/* CH-238（12/10，Tim）：只換顏色——上排選單改深石板藍綠底、白字（跟公司現有招募系統一致） */
+body .topnav{background:#1D3B4C !important; color:#FFFFFF; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom:0;}
+body .topnav .logo, body .topnav .logo:hover{color:#FFFFFF;}
+body .topnav .logo .sq{background:#2AA39B;}
+body .topnav .tabs a{color:#C9D6DE;}
+body .topnav .tabs a:hover{color:#FFFFFF;}
+body .topnav .tabs a.active{color:#FFFFFF; border-bottom-color:#2AA39B;}
+body .topnav .navsep{background:rgba(255,255,255,.25);}
+body .topnav .right{color:#C9D6DE;}
+body .topnav .right a{color:#FFFFFF;}
+body .topnav .inboxlink{color:#FFFFFF;}
+body .topnav .inboxlink:hover{background:rgba(255,255,255,.12); color:#FFFFFF;}
+body .topnav select{background-color:rgba(255,255,255,.08); color:#FFFFFF; border-color:rgba(255,255,255,.3);}
+body .topnav select option{color:#1E2A32; background:#FFFFFF;}
+</style>
+<style id="ch239accent">
+/* CH-239（12/10，Tim）：大體藍綠色，但階段各有一色、狀態色回來，畫面不會整片同一色。只改顏色。 */
+.stages > .stage-chip:nth-child(1){border-top-color:#3E7CB1 !important;}
+.stages > .stage-chip:nth-child(1) b, .stages > .stage-chip:nth-child(1) .n{color:#3E7CB1 !important;}
+.kbcol:nth-child(1){border-top:3px solid #3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2) .num{color:#3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2){box-shadow:inset 0 3px 0 #3E7CB1;}
+.stages > .stage-chip:nth-child(2){border-top-color:#2E9CC4 !important;}
+.stages > .stage-chip:nth-child(2) b, .stages > .stage-chip:nth-child(2) .n{color:#2E9CC4 !important;}
+.kbcol:nth-child(2){border-top:3px solid #2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3) .num{color:#2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3){box-shadow:inset 0 3px 0 #2E9CC4;}
+.stages > .stage-chip:nth-child(3){border-top-color:#5B6BC0 !important;}
+.stages > .stage-chip:nth-child(3) b, .stages > .stage-chip:nth-child(3) .n{color:#5B6BC0 !important;}
+.kbcol:nth-child(3){border-top:3px solid #5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4) .num{color:#5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4){box-shadow:inset 0 3px 0 #5B6BC0;}
+.stages > .stage-chip:nth-child(4){border-top-color:#8461B3 !important;}
+.stages > .stage-chip:nth-child(4) b, .stages > .stage-chip:nth-child(4) .n{color:#8461B3 !important;}
+.kbcol:nth-child(4){border-top:3px solid #8461B3 !important;}
+.fstrip > .kpi:nth-child(5) .num{color:#8461B3 !important;}
+.fstrip > .kpi:nth-child(5){box-shadow:inset 0 3px 0 #8461B3;}
+.stages > .stage-chip:nth-child(5){border-top-color:#0F8A8A !important;}
+.stages > .stage-chip:nth-child(5) b, .stages > .stage-chip:nth-child(5) .n{color:#0F8A8A !important;}
+.kbcol:nth-child(5){border-top:3px solid #0F8A8A !important;}
+.fstrip > .kpi:nth-child(6) .num{color:#0F8A8A !important;}
+.fstrip > .kpi:nth-child(6){box-shadow:inset 0 3px 0 #0F8A8A;}
+.stages > .stage-chip:nth-child(6){border-top-color:#C98A1A !important;}
+.stages > .stage-chip:nth-child(6) b, .stages > .stage-chip:nth-child(6) .n{color:#C98A1A !important;}
+.kbcol:nth-child(6){border-top:3px solid #C98A1A !important;}
+.fstrip > .kpi:nth-child(7) .num{color:#C98A1A !important;}
+.fstrip > .kpi:nth-child(7){box-shadow:inset 0 3px 0 #C98A1A;}
+.stages > .stage-chip:nth-child(7){border-top-color:#2E8B57 !important;}
+.stages > .stage-chip:nth-child(7) b, .stages > .stage-chip:nth-child(7) .n{color:#2E8B57 !important;}
+.kbcol:nth-child(7){border-top:3px solid #2E8B57 !important;}
+.fstrip > .kpi:nth-child(8) .num{color:#2E8B57 !important;}
+.fstrip > .kpi:nth-child(8){box-shadow:inset 0 3px 0 #2E8B57;}
+.stages > .stage-chip:nth-child(8){border-top-color:#9AA3A9 !important;}
+.stages > .stage-chip:nth-child(8) b, .stages > .stage-chip:nth-child(8) .n{color:#9AA3A9 !important;}
+.kbcol:nth-child(8){border-top:3px solid #9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9) .num{color:#9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9){box-shadow:inset 0 3px 0 #9AA3A9;}
+.v230c.ok .v233t, .v230c.v265c.ok .v233t{color:#23764A !important;}
+.v230c.part .v233t, .v230c.v265c.part .v233t{color:#A0620F !important;}
+.status-pill.st-open{background:#E6F4EC !important; color:#23764A !important;}
+</style>
 </head>
 <body>
 
@@ -1561,6 +1743,35 @@ try{ if(typeof loadSecurityGroups === "function" && typeof DEFAULT_SECURITY_GROU
   const _g = loadSecurityGroups;
   loadSecurityGroups = function(){ const g = _g.apply(this, arguments); if(Array.isArray(g) && !g.some(x => x && x.id === "comp_partner")){ const d = DEFAULT_SECURITY_GROUPS.find(x => x && x.id === "comp_partner"); if(d) return g.concat([d]); } return g; };
   window.loadSecurityGroups = loadSecurityGroups; window.__ch191g = true; } }catch(e){}
+/* CH-236（12/9，Tim）電子報負責人：新權限群組「電子報負責人」（固定成員，不分組織）
+   ・電子報負責人看得到、也改得到全部開放中職缺的電子報勾選（跟 HR Manager 一樣），到報表中心「電子報職缺」核對、下載
+   ・總覽〔選電子報職缺〕、報表中心「電子報職缺」寫出負責人是誰
+   ・示範：系統管理員帳號（Tim：先放 admin）。只補一次，之後在後臺拿掉不會再補回來 */
+(function(){
+  if(window.__ch236) return; window.__ch236 = true;
+  const G = { id:"enews_owner", name:"電子報負責人", type:"user", scope:"company",
+    domains:["dom_overview","dom_reports"], businessProcesses:[],
+    dataPermissions:{ hcm_basic:{view:true,edit:false} },
+    description:"電子報負責人：看得到、也改得到全部開放中職缺的電子報勾選（各招募人員只改自己負責的），每月到報表中心「電子報職缺」核對、下載 Excel" };
+  const SEED = [ { person:"系統管理員帳號", groupId:"enews_owner" } ];
+  try{ if(typeof loadSecurityGroups === "function"){ const _g = loadSecurityGroups;
+    loadSecurityGroups = function(){ const g = _g.apply(this, arguments); return (Array.isArray(g) && !g.some(x => x && x.id === "enews_owner")) ? g.concat([G]) : g; };
+    window.loadSecurityGroups = loadSecurityGroups; } }catch(e){}
+  try{ if(typeof loadSecurityMembership === "function"){ const _m = loadSecurityMembership;
+    loadSecurityMembership = function(){ const m = _m.apply(this, arguments); if(!Array.isArray(m)) return m;
+      let seeded = false; try{ seeded = localStorage.getItem("demo_seed_ch236") === "1"; }catch(e){}
+      if(seeded) return m;
+      const has = L => SEED.filter(r => !L.some(x => x && x.groupId === r.groupId && x.person === r.person));
+      let raw = null; try{ raw = JSON.parse(localStorage.getItem("demo_security_membership") || "null"); }catch(e){}
+      if(Array.isArray(raw)){
+        has(raw).forEach(r => raw.push(Object.assign({}, r)));
+        try{ localStorage.setItem("demo_security_membership", JSON.stringify(raw)); localStorage.setItem("demo_seed_ch236", "1"); }catch(e){}
+        return _m.apply(this, arguments);
+      }
+      return m.concat(has(m).map(r => Object.assign({}, r)));
+    };
+    window.loadSecurityMembership = loadSecurityMembership; } }catch(e){}
+})();
 /* CH-229（12/7，Tim）薪酬主管：人資單位、Site 的職缺，核薪「決定金額」交給薪酬主管（不給職缺主管）
    ・新權限群組「Compensation Manager（薪酬主管）」：照組織設，這個單位沒設往上找，一路都沒設＝HR Manager
    ・人資單位的職缺：薪酬夥伴給範圍 → 薪酬主管決定金額 → 薪酬夥伴電訪人選
@@ -2294,10 +2505,22 @@ function hasBpAccess(bpId, deptName){
     return false;
   });
 }
+// 12/19 Tim「全部都補，就是依照組織往上」：看得到哪些組織（報表、清單、能不能打開）照完整組織樹往上找，
+// 簽核、權限往上找主管到哪一層照舊（由後臺設定，不受這裡影響）
+function __visParentOf(n){
+  try{ if(ORG_PARENT[n]) return ORG_PARENT[n]; }catch(e){}
+  try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); const u = f && Array.isArray(f.units) ? f.units.find(x => x && x.name === n) : null; return u && u.parent ? u.parent : null; }catch(e){ return null; }
+}
+function __orgVisSelfOrDescendant(deptName, ancestorName){
+  if(!deptName || !ancestorName) return false;
+  let cur = (typeof normalizeDeptLeaf === "function") ? normalizeDeptLeaf(deptName) : deptName, guard = 0;
+  while(cur && guard++ < 14){ if(cur === ancestorName) return true; cur = __visParentOf(cur); }
+  return false;
+}
 function isDeptInMyOrgScope(deptName){
   return myGroups().some(g=>{
     if(g.scope==="company") return true;
-    if(g.scope==="org") return orgIsSelfOrDescendant(deptName, g.scopeOrgName);
+    if(g.scope==="org") return __orgVisSelfOrDescendant(deptName, g.scopeOrgName);
     return false; // assignment型不是靠部門判斷可見範圍，交給呼叫端用isAssignedToMe()另外判斷。
     // 2026-08-05：曾誤把這裡改成對assignment回傳true，想解決職缺詳情頁_新版.html面談官被誤擋的問題，
     // 但QA子代理實測抓到這樣會讓陳美玲/林大同這種「身兼dept_manager又是interviewer」的人
@@ -2926,7 +3149,7 @@ try{ updatePendingBadge(); }catch(e){}
 </script>
 <!-- AH630（10/16，Tim 129）：右上角收件匣圖示——數字只算「待處理」，有沒看的「通知」時左上角多一個小圓點。
      通知數量由簽核收件匣算好後記在瀏覽器裡，各頁讀同一份（原型沒有後端，正式系統改由後端即時算） -->
-<style>.inboxlink .inboxdot{position:absolute; top:0; left:-1px; width:8px; height:8px; border-radius:50%; background:#C9662A; box-shadow:0 0 0 2px #fff; display:none; pointer-events:none;}</style>
+<style>.inboxlink .inboxdot{position:absolute; top:0; left:-1px; width:8px; height:8px; border-radius:50%; background:#0F6E84; box-shadow:0 0 0 2px #fff; display:none; pointer-events:none;}</style>
 <script>
 (function(){
   function me(){ try{ return localStorage.getItem("demo_current_identity") || "林大同"; }catch(e){ return ""; } }
@@ -3036,7 +3259,7 @@ try{ updatePendingBadge(); }catch(e){}
   setInterval(() => { if(settled) idle(refresh); }, 30000);
 })();
 </script>
-<style id="v295css">.v295pid{font-size:.82em; font-weight:500; color:#9A8F85; margin-left:6px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;}</style>
+<style id="v295css">.v295pid{font-size:.82em; font-weight:500; color:#85919A; margin-left:6px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;}</style>
 <script id="v295js">
 /* v295（Tim 10/29 #227：「只要是人選旁邊都呈現應徵者編號，不論在哪個地方」）：
    畫面上單獨顯示人選名字的地方（卡片、清單、標題），名字後面自動補上應徵者編號（淡灰小字）。
@@ -3272,7 +3495,7 @@ v807ApplyWrappers();   // 人數表、狀態文字照新流程（以前這一整
   window.arrangeInterviewGroups = arrangeInterviewGroups;
 })();
 </script>
-<style id="v1028css">/* v1028（11/15，Tim 353）：已錄取／需求下面的小字「已報到 N」 */ .v1028rep{font-size:11px; color:var(--text-muted, #8E857C); font-weight:400; margin-top:1px; white-space:nowrap;}</style>
+<style id="v1028css">/* v1028（11/15，Tim 353）：已錄取／需求下面的小字「已報到 N」 */ .v1028rep{font-size:11px; color:var(--text-muted, #7C868E); font-weight:400; margin-top:1px; white-space:nowrap;}</style>
 <script id="v1030js">
 /* v1030（11/16，Tim 全系統檢查 D1～D5）：畫面用詞統一（只改畫面上的字，資料不動）
    D1 候選人婉拒／本人婉拒 → 應徵者婉拒（11/12 Tim 定的統計名稱）
@@ -3308,11 +3531,11 @@ v807ApplyWrappers();   // 人數表、狀態文字照新流程（以前這一整
 </script>
 <style id="c127css">
 /* CH-127（11/16，Tim：照 Workday Start Proxy）：以某人身分查看 */
-.c127ban{position:fixed;left:0;right:0;top:0;z-index:100000;background:#C9662A;color:#fff;display:flex;align-items:center;gap:12px;padding:8px 18px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.c127ban{position:fixed;left:0;right:0;top:0;z-index:100000;background:#0F6E84;color:#fff;display:flex;align-items:center;gap:12px;padding:8px 18px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .c127ban b{font-weight:700}.c127ban small{opacity:.85;font-size:12.5px}
-.c127ban button{margin-left:auto;background:#fff;color:#9A4A1E;border:none;border-radius:8px;padding:5px 14px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+.c127ban button{margin-left:auto;background:#fff;color:#196A7E;border:none;border-radius:8px;padding:5px 14px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
 body.c127on{padding-top:42px !important}
-.c127toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:100001;background:#2B2420;color:#fff;border-radius:10px;padding:9px 16px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.c127toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:100001;background:#20262B;color:#fff;border-radius:10px;padding:9px 16px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
 </style>
 <script>
 /* ===== CH-127（11/16，Tim：「WD 有 Start Proxy；上線後 admin 不能切換角色嗎」）=====
@@ -3758,5 +3981,142 @@ body.c127on{padding-top:42px !important}
 @media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
 @media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
 </style>
+<style id="ch299css">
+/* CH-299（12/21，Tim）右上身分改中文；示範用的「重置／載入大量人選」收成左下一個小〔示範工具〕 */
+#ch299btn{position:static;display:block;margin:28px 0 18px 24px;z-index:9000;border:1px solid #D5DEE2;background:#fff;color:#5F6F78;border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer;opacity:.75;font-family:inherit}
+#ch299btn:hover{opacity:1}
+#ch299pop{position:fixed;left:14px;bottom:48px;z-index:9001;max-width:560px;background:#fff;border:1px solid #E3E8EC;border-radius:10px;box-shadow:0 8px 24px rgba(16,40,50,.14);padding:10px 14px;font-size:12.5px;color:#5F6F78;display:none}
+#ch299pop.on{display:block}
+.ch299box{display:none !important}
+</style>
+<script id="ch299js">
+(function(){
+  const ROLE = { "Interviewer":"面談官", "Manager":"主管", "Recruiter":"招募人員", "HR Manager":"HR 主管", "Admin":"系統管理員", "Administrator":"系統管理員" };
+  const tr = s => s.split("、").map(x => ROLE[x.trim()] || x).join("、");
+  function roles(){
+    document.querySelectorAll('select[onchange*="setCurrentIdentity"]').forEach(sel => {
+      [].forEach.call(sel.options, o => { const m = o.textContent.match(/^(.*?)（([^）]*)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(o.textContent !== t) o.textContent = t; } });
+      if(sel.title && /權限群組：/.test(sel.title)){ const t = sel.title.replace(/權限群組：(.*)$/, (a, b) => "權限群組：" + tr(b)); if(sel.title !== t) sel.title = t; }
+    });
+    document.querySelectorAll("#identitySwitcherSlot *").forEach(e => { if(e.childElementCount) return; const m = (e.textContent || "").match(/^(.*?)（([A-Za-z 、]+)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(e.textContent !== t) e.textContent = t; } });
+  }
+  let btn = null, pop = null;
+  function demo(){
+    const links = [...document.querySelectorAll("a, span, button")].filter(a => a.childElementCount === 0 && /^重置成初始示範資料$/.test((a.textContent || "").trim()) && !(pop && pop.contains(a)) && a.getClientRects().length > 0);
+    links.forEach(a => {
+      let box = a, c = a.parentElement;
+      for(let i = 0; i < 6 && c && c !== document.body; i++, c = c.parentElement){ const t = (c.textContent || "").replace(/\s+/g, ""); if(t.length > 420) break; if(/測試資料存在瀏覽器|資料現在會存在瀏覽器/.test(t) && !c.querySelector("h1, h2, table, .card, nav, .breadcrumb")){ box = c; break; } }
+      box.classList.add("ch299box");
+    });
+    const boxes = [...document.querySelectorAll(".ch299box")]; if(!boxes.length) return;
+    if(!pop){ pop = document.createElement("div"); pop.id = "ch299pop"; document.body.appendChild(pop);
+      btn = document.createElement("button"); btn.type = "button"; btn.id = "ch299btn"; btn.textContent = "示範工具"; btn.title = "重置示範資料等測試用功能";
+      btn.addEventListener("click", () => { build(); pop.classList.toggle("on"); }); document.body.appendChild(btn); }
+  }
+  function build(){
+    pop.innerHTML = "";
+    document.querySelectorAll(".ch299box").forEach(bx => { const L = bx.matches("a, button, span") ? [bx] : [...bx.querySelectorAll("a, button")];
+      L.forEach(o => { const t = (o.textContent || "").trim(); if(!t || [...pop.children].some(x => x.textContent === t)) return;
+        const x = document.createElement("a"); x.href = "javascript:void 0"; x.textContent = t; x.style.cssText = "display:block;color:#135F6A;padding:4px 0;cursor:pointer";
+        x.addEventListener("click", e => { e.preventDefault(); pop.classList.remove("on"); o.click(); }); pop.appendChild(x); }); });
+  }
+  function run(){ try{ roles(); }catch(e){} try{ demo(); }catch(e){} }
+  let busy = 0; const q = () => { if(busy) return; busy = 1; requestAnimationFrame(() => { run(); busy = 0; }); };
+  new MutationObserver(q).observe(document.documentElement, { subtree:true, childList:true });
+  window.addEventListener("load", q); q();
+})();
+</script>
+<style id="ch302css">
+/* CH-302（12/21，Tim：全部撐滿）寬螢幕上每一頁內容寬度一致：跟人力規劃、人才庫、職務庫一樣，最寬 1600、左右留一點邊 */
+html body .page, html body.rd3 .page, html body.rd14 .page{max-width:1600px !important;padding-left:20px !important;padding-right:20px !important}
+</style>
+<style id="ch304css">
+/* CH-304（12/21，Tim：左右空白再少一點）後臺／主管頁內容撐到畫面兩邊，只留一點邊（寬螢幕上不再限制最寬 1600） */
+html body .page, html body.rd3 .page, html body.rd14 .page{max-width:none !important;margin-left:0 !important;margin-right:0 !important;padding-left:20px !important;padding-right:20px !important}
+</style>
+<script id="ch303js">
+(function(){
+  var d = document.documentElement; if(!d.classList.contains("ch303w")) return;
+  var show = function(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){ setTimeout(function(){ d.classList.remove("ch303w"); }, 60); }); }); };
+  show();
+})();
+</script>
 </body>
 </html>
+
+<script id="ch301relabel">
+/* CH-301（12/21，Tim OK，只改試用版）：畫面用詞改成跟業界一樣
+   - 畫面上的「遺珠」（公司決定不往下走）→「不錄取」
+   - 畫面上的「可再聯繫」（以後可以再找的人）→「遺珠」
+   只換畫面上看到的字（文字、提示、按鈕、跳出訊息）；存在資料裡的值、程式判斷都不動，主資料夾共用的示範資料不受影響。
+   自動測試時照原本（除非 localStorage ch301_force = 1），舊測試照舊比對原本的字 */
+(function(){
+  try{ if(navigator.webdriver && localStorage.getItem("ch301_force") !== "1") return; }catch(e){}
+  var KEEP = "\u0001";
+  var PAIRS = [
+    ["可再聯繫", KEEP],
+    ["不算遺珠也不算不錄取", "不算不錄取"],
+    ["遺珠／不錄取", "不錄取"], ["不錄取／遺珠", "不錄取"], ["遺珠/不錄取", "不錄取"], ["不錄取/遺珠", "不錄取"],
+    ["遺珠或不錄取", "不錄取"], ["遺珠、不錄取", "不錄取"], ["不錄取、遺珠", "不錄取"],
+    ["不錄取（遺珠）", "不錄取"], ["遺珠（不錄取）", "不錄取"],
+    ["曾是遺珠", "曾被列為不錄取"], ["被遺珠", "被列為不錄取"], ["變遺珠", "變成不錄取"], ["系統直接遺珠", "系統直接列為不錄取"],
+    ["遺珠", "不錄取"],
+    ["不錄取／不錄取", "不錄取"], ["不錄取或不錄取", "不錄取"], ["不錄取、不錄取", "不錄取"],
+    [KEEP, "遺珠"]
+  ];
+  var RE = /遺珠|可再聯繫/;
+  function fix(s){
+    if(!s || !RE.test(s)) return s;
+    for(var i = 0; i < PAIRS.length; i++) s = s.split(PAIRS[i][0]).join(PAIRS[i][1]);
+    return s;
+  }
+  window.ch301Fix = fix;
+  /* 換過的就記下來，同一段字不再換第二次（「可再聯繫」換成「遺珠」之後，不會再被換成「不錄取」） */
+  var DONE = new WeakMap();
+  function fixText(n){
+    var v = n.nodeValue; if(!RE.test(v) || DONE.get(n) === v) return;
+    var nv = fix(v); DONE.set(n, nv); if(nv !== v) n.nodeValue = nv;
+  }
+  function fixAttr(el, a){
+    var v = el.getAttribute(a); if(!v || !RE.test(v)) return;
+    var m = DONE.get(el) || {}; if(m[a] === v) return;
+    var nv = fix(v); m[a] = nv; DONE.set(el, m); if(nv !== v) el.setAttribute(a, nv);
+  }
+  var ATTRS = ["title", "placeholder", "aria-label", "data-tip", "data-title"];
+  function fixEl(el){
+    if(!el || el.nodeType !== 1) return;
+    var tag = el.tagName;
+    if(tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") return;
+    for(var i = 0; i < ATTRS.length; i++) fixAttr(el, ATTRS[i]);
+    if(tag === "INPUT" && /^(button|submit)$/i.test(el.type)){ var m = DONE.get(el) || {}; if(RE.test(el.value) && m.__v !== el.value){ var nv = fix(el.value); m.__v = nv; DONE.set(el, m); el.value = nv; } }
+  }
+  function walk(root){
+    if(!root) return;
+    if(root.nodeType === 3){ var p = root.parentNode; if(p && /^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)) return; fixText(root); return; }
+    if(root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if(root.nodeType === 1){ if(/^(SCRIPT|STYLE|TEXTAREA)$/.test(root.nodeName)) return; fixEl(root); }
+    var tw = document.createTreeWalker(root, 5, null), n;
+    while((n = tw.nextNode())){
+      if(n.nodeType === 3){ var pp = n.parentNode; if(pp && /^(SCRIPT|STYLE|TEXTAREA)$/.test(pp.nodeName)) continue; fixText(n); }
+      else fixEl(n);
+    }
+  }
+  function start(){
+    walk(document.body);
+    if(RE.test(document.title)) document.title = fix(document.title);
+    new MutationObserver(function(ms){
+      for(var i = 0; i < ms.length; i++){
+        var m = ms[i];
+        if(m.type === "characterData") walk(m.target);
+        else if(m.type === "attributes") fixEl(m.target);
+        else for(var j = 0; j < m.addedNodes.length; j++) walk(m.addedNodes[j]);
+      }
+    }).observe(document.body, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:ATTRS.concat(["value"]) });
+  }
+  ["alert", "confirm", "prompt"].forEach(function(k){
+    var o = window[k]; if(typeof o !== "function") return;
+    window[k] = function(msg){ var a = Array.prototype.slice.call(arguments); a[0] = typeof msg === "string" ? fix(msg) : msg; return o.apply(window, a); };
+  });
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>

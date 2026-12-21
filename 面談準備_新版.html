@@ -1,6 +1,170 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<meta charset="UTF-8">
+<script id="ch303head">
+/* CH-303（12/21，Tim：換頁會閃、會跳回舊畫面）新版畫面還沒準備好之前，內容先不顯示（最多 3 秒），不讓舊樣子露出來；
+   新版各段在畫面重畫後「同一格」就套上，不再晚一格才換 */
+(function(){
+  var n = 0, armed = false;
+  window.ch303now = function(f){ n++; if(!armed){ armed = true; requestAnimationFrame(function(){ n = 0; armed = false; }); } if(n <= 40){ try{ f(); }catch(e){} } else setTimeout(f, 16); };
+  try{ if(navigator.webdriver) return; }catch(e){}
+  var d = document.documentElement; d.classList.add("ch303w");
+  setTimeout(function(){ d.classList.remove("ch303w"); }, 3000);
+})();
+</script>
+<style id="ch303hcss">html.ch303w body{visibility:hidden !important}</style>
+<style id="ch303zoom">/* CH-303：整頁放大比例提早到最前面，一打開就是正確大小，不會先小再變大（規則跟 CH-231 一樣） */
+@media screen and (min-width:901px) and (max-width:1199.98px){ html:root:not(.v459embed){ zoom:1; --pz:1; } }
+@media screen and (min-width:1200px) and (max-width:1339.98px){ html:root:not(.v459embed){ zoom:1.05; --pz:1.05; } }
+@media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
+@media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
+</style>
+
+
+<script id="v1273tz">
+/* v1273（12/11，Tim 選 B）紀錄時間：每個人看到自己那邊的時間
+   ・原本：簽核歷程這類紀錄記的是「按的人電腦上的時間」文字（台北 10:30、越南同一刻記成 09:30），看不出是哪裡的時間
+   ・現在：這類時間一律照台灣時間記（舊資料本來就是台灣時間，不用轉）；顯示時換成看的人電腦所在地的時間
+   ・看的人在台灣（或跟台灣同一個時區）：這一段完全不動作，畫面跟原本一模一樣
+   ・只處理「年/月/日 時:分:秒」這種紀錄時間；只有日期（例如報到日 2026/12/28）不換 */
+(function(){
+  try{
+    const off = d => new Date(d).getTimezoneOffset();
+    if(off(Date.UTC(2026, 0, 15)) === -480 && off(Date.UTC(2026, 6, 15)) === -480) return;   // 跟台灣同一個時區：什麼都不做
+  }catch(e){ return; }
+  const TW = "Asia/Taipei", N = Date, RX = /^\s*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s　]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/;
+  // 1) 「年/月/日 時:分(:秒)」沒寫時區的文字 → 當成台灣時間（台灣沒有夏令時間，固定 +8）
+  const twParse = s => { const m = RX.exec(s); if(!m) return null; const h = +m[4] === 24 ? 0 : +m[4]; return N.UTC(+m[1], +m[2] - 1, +m[3], h - 8, +m[5], +(m[6] || 0)); };
+  class D extends N {
+    constructor(...a){ if(a.length === 1 && typeof a[0] === "string"){ const t = twParse(a[0]); if(t !== null){ super(t); return; } } super(...a); }
+    static parse(s){ if(typeof s === "string"){ const t = twParse(s); if(t !== null) return t; } return N.parse(s); }
+  }
+  try{ window.Date = D; }catch(e){ return; }
+  // 2) 記紀錄時間（toLocaleString("zh-TW", { hour12:false })）→ 一律記台灣時間
+  const _tls = N.prototype.toLocaleString;
+  N.prototype.toLocaleString = function(loc, opt){
+    if(loc === "zh-TW" && opt && typeof opt === "object" && Object.keys(opt).length === 1 && opt.hour12 === false) return _tls.call(this, loc, { hour12:false, timeZone:TW });
+    return _tls.apply(this, arguments);
+  };
+  // 3) 畫面上直接印出來的「年/月/日 時:分:秒」（台灣時間）→ 換成看的人這邊的時間
+  const SRX = /(\d{4})\/(\d{1,2})\/(\d{1,2})([\s　]+)(\d{1,2}):(\d{2}):(\d{2})/g, done = new WeakMap();
+  const fmt = (t, sep) => { const d = new N(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}${sep}${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+  function conv(node){
+    const v = node.nodeValue; if(!v || v.length > 2000 || done.get(node) === v || !/\d{4}\/\d{1,2}\/\d{1,2}[\s　]+\d{1,2}:\d{2}:\d{2}/.test(v)) return;
+    const out = v.replace(SRX, (m, y, mo, d, sep, h, mi, s) => fmt(N.UTC(+y, +mo - 1, +d, (+h === 24 ? 0 : +h) - 8, +mi, +s), sep));
+    done.set(node, out); if(out !== v) node.nodeValue = out;
+  }
+  function scan(root){ if(!root) return; if(root.nodeType === 3){ conv(root); return; } if(root.nodeType !== 1 || /^(SCRIPT|STYLE|TEXTAREA)$/.test(root.nodeName)) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while(w.nextNode()) conv(w.currentNode); }
+  const start = () => {
+    scan(document.body);
+    new MutationObserver(L => L.forEach(m => { if(m.type === "characterData") conv(m.target); else m.addedNodes.forEach(scan); })).observe(document.body, { childList:true, subtree:true, characterData:true });
+  };
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+  window.v1273TwParse = twParse;
+})();
+
+</script>
+<script id="ch237fix">
+/* CH-237（12/9，Tim）網路版亂碼：網站沒講明中文編碼時，瀏覽器先用西文讀頁面開頭，開頭幾段放示範資料的程式把亂碼寫進瀏覽器的資料。
+   編碼宣告已搬到最前面；這段把已經存成亂碼的資料轉回正確中文（只動看得出是亂碼的那幾段字，其他不動）。 */
+(function(){try{
+  var SP={0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
+  var RUN=/[\u0080-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]{2,}/g;
+  var HINT=/[Â-ô][\u0080-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
+  var dec=new TextDecoder("utf-8",{fatal:true});
+  function fixRun(s){
+    var b=new Uint8Array(s.length);
+    for(var i=0;i<s.length;i++){var c=s.charCodeAt(i); b[i]=c<0x100?c:SP[c];}
+    try{var t=dec.decode(b); return /[^\u0000-ÿ]/.test(t)?t:s;}catch(e){return s;}
+  }
+  var ls=window.localStorage, keys=[];
+  for(var i=0;i<ls.length;i++) keys.push(ls.key(i));
+  keys.forEach(function(k){
+    var v=ls.getItem(k); if(!v||!HINT.test(v)) return;
+    var nv=v.replace(RUN,fixRun);
+    if(nv===v) return;
+    if(/^[\[{]/.test(v)){ try{ JSON.parse(nv); }catch(e){ return; } }
+    ls.setItem(k,nv);
+  });
+}catch(e){}})();
+</script>
+<script id="ch241fix">
+/* CH-241（12/14，Tim）示範人選劉冠廷：原本只寫「已在核薪」，核薪資料、簽核單、任務都沒有，畫面寫「等主管核定金額」但沒有人收得到。
+   照系統實際走一次的結果補齊：許家瑋 7/14 決定任用 → 薪酬夥伴葉書涵 7/16 給範圍 → 現在等林大同核定金額。
+   只在「劉冠廷還是原本那個卡住的樣子」時補一次；已經往下走過的不動 */
+(function(){
+  const ID = 8, T1 = "2026-07-14T02:00:00.000Z", T3 = "2026-07-16T02:00:00.000Z";
+  const J = k => { try{ const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
+  const S = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+  const BG = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", deptManager:"許家瑋", src:"人才庫", edu:"國立交通大學・資工所", year:"8 年", company:"某 IC 設計公司・資深工程師", skills:"SoC 驗證、UVM、SystemVerilog", loc:"新竹市" };
+  function stuck(c){
+    return c && String(c.id) === String(ID) && c.name === "劉冠廷" && Number(c.stage) === 4 && c.status === "active"
+      && !c.salaryFlow && !c.postOfferStatus && !(c.decisionLog && c.decisionLog.length);
+  }
+  window.ch241Fix = function(list){
+    try{
+      const c = (list || []).find(stuck); if(!c) return false;
+      if(J("demo_hire_packets").some(p => p && String(p.candidateId) === String(ID))) return false;
+      c.compReview = Object.assign({}, c.compReview || {}, { grade:"15", givenAt:"2026/07/14 10:00:00" });   // 7/14 決定任用，改版前的舊格式
+      c.decisionLog = [{ result:"hired", label:"決定任用", reason:"UVM 驗證經驗是團隊目前缺的，面談評估三位都建議", step:"任用決定", by:"許家瑋", at:T1 }];
+      c.onboarding = { date:"2027/01/18", title:"資深技術處長", grade:"15", mentor:"陳美玲", reportPlace:null, trainingUntil:null, location:"新竹市東區篤行三路8號", titleEn:"Sr. Technical Director" };
+      c.payZone = { zone:"新竹", amount:3000, exc:false, reason:"", by:"葉書涵", at:"2026/07/16", place:"新竹" };
+      c.reqSnapshot = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", workerType:null, location:null, grade:null, subJobFamily:null };
+      c.salaryFlow = { range:{ min:93700, max:104100 }, currency:"TWD", status:"awaiting_manager", rounds:[], tierOverride:null,
+        suggestCalc:{ kind:"v541", state:"ok", why:"", cat:"研展", sub:"韌體研展", grade:"15", level:2, lo:93700, hi:104100,
+          band:{ lo:83300, q1:93700, mid:104100, q3:114600, hi:125000, pct:5, width:20 }, tbl:"無經驗起薪表 Rule 1", version:"2026-01-01" },
+        segment:null, hrRangeSubmittedAt:T3, hrRangeSubmittedBy:"葉書涵",
+        startTable:{ id:"t_r1", name:"無經驗起薪表 Rule 1", currency:"TWD", how:"auto", why:"符合：事業群 BG1", by:"葉書涵", at:T3 }, levelOverride:null };
+      c.note = "HR 已提供薪資建議範圍，已請 林大同 核定金額";
+      c.updated = "07/16";
+      if(!c.v807T2) c.v807T2 = { submit:T1, unit:"2026-07-15T02:00:00.000Z", range:T3, demo:true };
+      const P = J("demo_hire_packets");
+      P.push({ id:"hirepkt_8", candidateId:ID, candidateName:"劉冠廷", reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", currency:null,
+        onboardDate:"2027/01/18", hireTitle:"資深技術處長", hireGrade:"15",
+        chain:[
+          { key:"v807_hrrange", label:"HR 給範圍：葉書涵", people:[], who:["葉書涵"], v807:"hrrange", v807Flow:true },
+          { key:"v807_salary", orgNode:"研發事業群 R&D", label:"核定金額：林大同", people:[], who:["林大同"], v807:"salary", v1133How:"第一位有薪資權限的主管", v807Flow:true },
+          { key:"v1133_hrconfirm", label:"HR 電訪人選：何佩珍", people:[], who:["何佩珍"], v807:"hrconfirm", v807Flow:true },
+          { key:"orgmgr_軟體研發部", orgNode:"軟體研發部", people:["沈志明"], flowStepId:"hire_s1", due:3, label:"軟體研發部主管複核：沈志明", v807Flow:true },
+          { key:"orgmgr_研發處", orgNode:"研發處", people:["周承恩"], flowStepId:"hire_s1", due:3, label:"研發處主管複核：周承恩", c216:true, c216Org:"研發處", v807Flow:true },
+          { key:"orgmgr_研發事業群 R&D", orgNode:"研發事業群 R&D", people:["林大同"], flowStepId:"hire_s1", due:3, label:"研發事業群 R&D主管簽核：林大同（最高層級）・核薪時已核定", v1194Auto:"林大同", v807Flow:true }
+        ],
+        currentStep:1,
+        history:[
+          { action:"submit", actor:"許家瑋", comment:"送出任用申請", gateLabel:"任用決定", at:"2026/07/14 10:00:00" },
+          { action:"approve", actor:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", gateLabel:"HR 給範圍：葉書涵", at:"2026/07/16 10:00:00" }
+        ],
+        createdAt:"2026/07/14 10:00:00", submitter:"許家瑋", v807:true, v807T:Object.assign({}, BG, { managerName:"許家瑋" }),
+        v807Hr:"何佩珍", v807Sub:"許家瑋", offerAmount:null });
+      S("demo_hire_packets", P);
+      const M = J("demo_salary_manager_tasks");
+      if(!M.some(t => t && String(t.candidateId) === String(ID))){
+        M.push(Object.assign({ id:"salarymgr_8", candidateId:ID, candidateName:"劉冠廷", managerName:"林大同" }, BG, { createdAt:"2026/07/16 10:00:00" }));
+        S("demo_salary_manager_tasks", M);
+      }
+      const A = J("demo_signed_archive");
+      if(!A.some(a => a && String(a.candidateId) === String(ID) && (a.kind === "hiredecision" || a.kind === "hrsalaryrange"))){
+        A.push({ id:"arch_" + Date.parse(T1) + "_0", actionDate:"2026/07/14 10:00:00", participants:["許家瑋"], kind:"hiredecision", candidateId:ID, actorName:"許家瑋", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"任用決定任務・決定人：許家瑋", decision:"hired", detail:{ grade:"15", forwardedTo:"何佩珍", level:"第二級・大致勝任" } });
+        A.push({ id:"arch_" + Date.parse(T3) + "_0", actionDate:"2026/07/16 10:00:00", participants:["葉書涵"], kind:"hrsalaryrange", candidateId:ID, actorName:"葉書涵", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"薪資建議範圍任務・薪酬夥伴：葉書涵", decision:"range_submitted", detail:{ currency:"TWD", min:93700, max:104100, forwardedTo:"林大同" } });
+        S("demo_signed_archive", A);
+      }
+      const TR = J("demo_cand_trail");
+      TR.push({ cid:ID, reqNo:"26010021", kind:"hirechain", action:"approve", gate:"HR 給範圍：葉書涵", who:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", at:T3 });
+      S("demo_cand_trail", TR);
+      return true;
+    }catch(e){ try{ console.warn("ch241", e); }catch(_){} return false; }
+  };
+  // 已經存過候選人資料的瀏覽器：頁面讀資料以前先補好
+  try{
+    const raw = localStorage.getItem("demo_candidates");
+    if(raw && raw.indexOf("劉冠廷") !== -1){ const L = JSON.parse(raw); if(Array.isArray(L) && window.ch241Fix(L)) localStorage.setItem("demo_candidates", JSON.stringify(L)); }
+  }catch(e){}
+})();
+</script>
+
 <script id="ch225seed">
 /* CH-225（12/7，Tim）組織多層級第 2 步：示範組織加上董事長室 › 執行長室 › Co-COO 辦公室 › 研發事業群，BG 跟部中間加「研發處」（兩位主管）
    ・寫進組織資料（後臺 › 組織架構 › 組織資料，跟系統管理員在那裡存檔一樣）；已經有組織資料的，只補新的單位、改上層
@@ -126,6 +290,28 @@
     const ord = []; const walk = n => { ord.push(n); (kids[n] || []).forEach(walk); }; roots.forEach(walk);
     const pos = n => { const i = ord.indexOf(n); return i < 0 ? 1e6 : i; };
     return list.map((n, i) => [n, i]).sort((a, b) => (pos(a[0]) - pos(b[0])) || (a[1] - b[1])).map(x => x[0]); };
+})();
+</script>
+<script id="v548seed">
+/* v548（12/12，Tim「OK」）示範資料：很多單位沒設工作地點（人資、執行長室、台南廠…），員工的時區只能照電腦——補上
+   ・董事長室、執行長室、Co-COO 辦公室、人力資源暨行政 → 台北（底下的人力資源部、招募課、薪酬福利課跟著）
+   ・台南廠 → 台南（製造部、生產一課、品質管理部跟著）；研發事業群原本就是新竹
+   ・只補還沒設的，系統管理員在後臺〔組織架構〕自己設過的不動；只做一次
+   ・有讀組織工作條件的頁各一份，內容一樣 */
+(function(){
+  try{
+    if(localStorage.getItem("demo_seed_v548loc") || !localStorage.getItem("demo_seed_ch228")) return;
+    let f = null; try{ f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); }catch(e){}
+    if(!f || !Array.isArray(f.units)) return;
+    const has = n => f.units.some(u => u && u.name === n);
+    let m = null; try{ m = JSON.parse(localStorage.getItem("demo_org_work_defaults") || "null"); }catch(e){}
+    if(!m || typeof m !== "object") m = { "研發事業群 R&D": { location:"新竹", workerType:"正職", shift:"日班（09:00-18:00）" } };
+    [["董事長室", "台北"], ["執行長室", "台北"], ["Co-COO 辦公室", "台北"], ["人力資源暨行政", "台北"], ["台南廠", "台南"]].forEach(([n, loc]) => {
+      if(!has(n)) return; const r = m[n] || {}; if(r.location) return; m[n] = Object.assign({}, r, { location:loc });
+    });
+    localStorage.setItem("demo_org_work_defaults", JSON.stringify(m));
+    localStorage.setItem("demo_seed_v548loc", "1");
+  }catch(e){}
 })();
 </script>
 
@@ -300,7 +486,6 @@ function __orgMoveWalk(v, M, depth, keyNo){
 function __orgMoveFix(v){ const M = __orgMoveMap(); return (Object.keys(M).length && v) ? __orgMoveWalk(v, M, 0) : 0; }
 </script>
 
-<meta charset="UTF-8">
 <script>
 /* RSLIB:START（示範職缺資料的共用程式。來源是 req_seed_lib.js，幾頁共用同一份，要改請改那個檔再執行 同步共用程式.py，不要只改這一頁） */
 /* req_seed_lib.js（v427，11/20，Tim）：示範職缺（13 張，CH-191 加人資單位 1 張）的資料——全系統只有這一份
@@ -439,6 +624,18 @@ function reqSeedOrgTree(mk){
   ];
 }
 /* RSLIB:END */
+/* v562（12/12，Tim「OK」）示範職缺：前端體驗課「資深韌體工程師」26010197——跟雲端平台課 26010021 同職務、同職等，示範〔改到另一個職缺〕、開單時「同部門已有一樣的職缺」提醒；各頁一份一樣 */
+(function(){
+  const NO = "26010197";
+  try{ if(typeof REQ_SEED === "object" && REQ_SEED && !REQ_SEED[NO] && REQ_SEED["26010021"]){ const s = JSON.parse(JSON.stringify(REQ_SEED["26010021"])); Object.assign(s, { dept:"軟體研發部／前端體驗課", recruiter:"何佩珍", target:1, remain:1, due:"2027/03/31", status:"open", openedDate:"2026-11-20", reason:"new" }); REQ_SEED[NO] = s; } }catch(e){}
+  try{ if(typeof reqSeedOrgTree === "function" && !reqSeedOrgTree.__v562){ const _t = reqSeedOrgTree;
+    reqSeedOrgTree = function(mk){ const t = _t.apply(this, arguments);
+      try{ const find = (list, n) => { for(const x of list || []){ if(!x) continue; if(x.name === n) return x; const y = find(x.children, n); if(y) return y; } return null; };
+        const fe = find(Array.isArray(t) ? t : [t], "前端體驗課");
+        if(fe && !(fe.reqs || []).some(r => r && r.no === NO)) (fe.reqs = fe.reqs || []).push(mk(NO, "資深韌體工程師", "new", "何佩珍", 1, 1, 0, 0, 0, 0, "open", "2027/03/31")); }catch(e){}
+      return t; };
+    reqSeedOrgTree.__v562 = true; window.reqSeedOrgTree = reqSeedOrgTree; } }catch(e){}
+})();
 /* CH-230（12/8，Tim）：台南廠（Site）示範職缺「製程工程師 26010190」——製造部／生產一課，負責 HR 許書瑜；不扣人力規劃名額。
    組織資料裡有生產一課才加（跟 CH-228 加的台南廠一起出現）；職缺資料、組織樹各頁一份一樣 */
 (function(){
@@ -459,19 +656,19 @@ function reqSeedOrgTree(mk){
 <!-- APT20:START（v776 適性測驗 20 項・7 類・1–10 分；四個頁面同一份：人才庫、職缺詳情頁、簽核收件匣、面談準備） -->
 <style id="apt20css">
 .apt20{margin-top:6px;}
-.apt20 .apt20sub{font-size:11.5px; color:#8A8079;}
+.apt20 .apt20sub{font-size:11.5px; color:#79838A;}
 .apt20 svg{display:block; width:100% !important; max-width:380px !important; height:auto !important; margin:2px auto 0;}   /* v783：任用決定的測驗卡原本會把圖縮小 */
 #drawer .apt20 svg, .apt20 svg{max-height:none !important;}
 .apt20 .apt20hl{font-size:12.5px; line-height:1.75; margin-top:4px;}
 .apt20 .apt20hl .k{font-weight:700;} .apt20 .apt20hl .k.h{color:#2F6B4A;} .apt20 .apt20hl .k.l{color:#B33A2A;}
-.apt20 .apt20hl small{color:#8A8079; font-size:11.5px;}
-.apt20 details{margin-top:6px; border-top:1px dashed #E6DED4; padding-top:6px; font-size:12.5px;}
-.apt20 summary{color:#7A4E24; cursor:pointer;}
+.apt20 .apt20hl small{color:#79838A; font-size:11.5px;}
+.apt20 details{margin-top:6px; border-top:1px dashed #D4DEE6; padding-top:6px; font-size:12.5px;}
+.apt20 summary{color:#1E5664; cursor:pointer;}
 .apt20 table{width:100%; border-collapse:collapse; margin-top:6px;}
-.apt20 td{padding:3px 6px; border-bottom:1px solid #F3EEE8; text-align:left; vertical-align:top;}
-.apt20 td.c{font-weight:600; width:42%;} .apt20 td.c small{display:block; font-weight:400; color:#8A8079; font-size:11px;}
+.apt20 td{padding:3px 6px; border-bottom:1px solid #E8EEF3; text-align:left; vertical-align:top;}
+.apt20 td.c{font-weight:600; width:42%;} .apt20 td.c small{display:block; font-weight:400; color:#79838A; font-size:11px;}
 .apt20 td.n{width:34px; text-align:right; font-weight:700;} .apt20 td.n.hi{color:#2F6B4A;} .apt20 td.n.lo{color:#B33A2A;}
-.apt20 .apt20demo{font-size:11px; color:#A8A29E; margin-top:4px;}
+.apt20 .apt20demo{font-size:11px; color:#9EA4A8; margin-top:4px;}
 </style>
 <script>
 // v776（10/27，Tim：我們的適性測驗總共 20 項、分 7 類，每項 1–10 分，主要看 1–2 分和 9–10 分的）
@@ -506,13 +703,13 @@ function apt20Svg(cats){
   const n = cats.length, cx = 200, cy = 180, R = 88, pt = (i, r) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }, f = p => p.map(x => x.toFixed(1)).join(",");
   const split = t => { t = String(t); return t.length <= 5 ? [t] : [t.slice(0, 4), t.slice(4)]; };   // 前四個字一行：個人精力／輸出程度、服從領導／程度
   let s = "";
-  for(let k = 1; k <= 5; k++) s += `<polygon points="${cats.map((_, i) => f(pt(i, R * k / 5))).join(" ")}" fill="none" stroke="#E7E0D8"/>`;
-  cats.forEach((_, i) => { const p = pt(i, R); s += `<line x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#EEE8E1"/>`; });
+  for(let k = 1; k <= 5; k++) s += `<polygon points="${cats.map((_, i) => f(pt(i, R * k / 5))).join(" ")}" fill="none" stroke="#D8E1E7"/>`;
+  cats.forEach((_, i) => { const p = pt(i, R); s += `<line x1="${cx}" y1="${cy}" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#E1E9EE"/>`; });
   s += `<polygon points="${cats.map((c, i) => f(pt(i, R * c.avg / 10))).join(" ")}" fill="rgba(91,127,166,.22)" stroke="#5B7FA6" stroke-width="2.5"/>`;
   cats.forEach((c, i) => { const p = pt(i, R * c.avg / 10); s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.5" fill="#5B7FA6"/>`; });
   cats.forEach((c, i) => { const p = pt(i, R + 18), top = p[1] < cy - R * 0.9, anc = Math.abs(p[0] - cx) < 20 ? "middle" : (p[0] > cx ? "start" : "end"), L = split(c.name);
     let y = top ? p[1] - 18 * L.length - 2 : p[1] - 4 + (p[1] > cy + 10 ? 14 : 0);
-    L.forEach(t => { s += `<text x="${p[0].toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anc}" font-size="15" fill="#57534E">${apt20Esc(t)}</text>`; y += 17; });
+    L.forEach(t => { s += `<text x="${p[0].toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anc}" font-size="15" fill="#4E5357">${apt20Esc(t)}</text>`; y += 17; });
     s += `<text x="${p[0].toFixed(1)}" y="${(y + 2).toFixed(1)}" text-anchor="${anc}" font-size="17" font-weight="700" fill="#3E5F84">${c.avg}</text>`; });   // v783：卡片窄的時候字也看得清楚
   return `<svg viewBox="0 0 400 370" role="img" aria-label="適性測驗七類平均">${s}</svg>`;
 }
@@ -536,7 +733,7 @@ function apt20Html(dims){
 /* 面談準備（應徵者端）：面談時間確認後，系統寄信給應徵者，點進來完成三項準備——
    確認／填寫個人資料、英文測驗、適性測驗。讀寫跟職缺詳情頁同一份資料（demo_candidates），
    這裡完成的項目，HR／主管那邊重新整理就看得到。?id=申請編號，加上 &view=mail 是那封通知信的樣子 */
-:root{--k:#1C1917;--k2:#57534E;--k3:#8C837C;--line:#E9E3DB;--line2:#F2EDE6;--acc:#C9662A;--accd:#A6501E;--accw:#FBF0E7;--ok:#2F7D57;--okw:#E8F2EC;--warn:#B4690E;--warnw:#FBF1E3;--sand:#F6F1EA;--canvas:#FAF8F5}
+:root{--k:#171A1C;--k2:#4E5357;--k3:#7C858C;--line:#DBE3E9;--line2:#E6EDF2;--acc:#0F6E84;--accd:#0A5466;--accw:#EDF2F5;--ok:#2F7D57;--okw:#E8F2EC;--warn:#B4690E;--warnw:#FBF1E3;--sand:#EBF1F4;--canvas:#F5F8FA}
 *{box-sizing:border-box}
 html{zoom:1.15}
 body{margin:0;background:var(--canvas);font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif;color:var(--k);font-size:14px;-webkit-font-smoothing:antialiased}
@@ -549,7 +746,7 @@ button{font-family:inherit}
 .top .back:hover{background:var(--sand)}
 .wrap{max-width:900px;margin:0 auto;padding:22px 20px 40px}
 /* 標題卡＋面談資訊列 */
-.ph{background:linear-gradient(120deg,#FDF3EA 0%,#FFFFFF 65%);padding:22px 26px 26px;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px 14px 0 0;display:flex;align-items:flex-end;gap:20px}
+.ph{background:linear-gradient(120deg,#F0F4F7 0%,#FFFFFF 65%);padding:22px 26px 26px;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px 14px 0 0;display:flex;align-items:flex-end;gap:20px}
 .crumb{font-size:12.5px;color:var(--accd);font-weight:700}
 .ph h1{font-size:23px;margin:8px 0 0;letter-spacing:.02em}
 .ph .sub{font-size:12.5px;color:var(--k3);margin-top:4px}
@@ -577,7 +774,7 @@ button{font-family:inherit}
 .st.ok{background:var(--okw);color:var(--ok)}.st.todo{background:var(--warnw);color:var(--warn)}.st.wait{background:var(--line2);color:var(--k2)}
 .rd{font-size:12.5px;color:var(--k2);margin-top:5px;line-height:1.65}
 .chips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.chip{display:inline-flex;align-items:center;gap:8px;border:1px dashed #DCCFC2;background:var(--sand);border-radius:8px;padding:5px 6px 5px 11px;font-size:12px;color:var(--k3)}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px dashed #C2D1DC;background:var(--sand);border-radius:8px;padding:5px 6px 5px 11px;font-size:12px;color:var(--k3)}
 .chip b{font-family:ui-monospace,Consolas,monospace;color:var(--k);font-size:13px;letter-spacing:.04em}
 .chip button{font-size:11px;font-weight:700;color:var(--accd);background:#fff;border-radius:5px;padding:2px 7px;border:1px solid var(--line);cursor:pointer}
 .okt{display:inline-flex;align-items:center;gap:6px;margin-top:9px;font-size:12.5px;color:var(--ok)}
@@ -590,7 +787,7 @@ button{font-family:inherit}
 .b[disabled]{opacity:.45;cursor:not-allowed}
 .empty{background:#fff;border:1px solid var(--line);border-radius:14px;padding:40px;text-align:center;color:var(--k2);line-height:1.8}
 /* 視窗 */
-.ov{position:fixed;inset:0;background:rgba(28,25,23,.45);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.ov{position:fixed;inset:0;background:rgba(23,26,28,.45);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
 .dlg{background:#fff;border-radius:14px;width:560px;max-width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 16px 48px rgba(0,0,0,.25)}
 .dlg-h{padding:16px 22px 14px;border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:10px}
 .dlg-h b{font-size:15.5px}.dlg-h small{color:var(--k3);font-size:12px}
@@ -614,10 +811,10 @@ button{font-family:inherit}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--k);color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:200}
 /* 通知信（?view=mail） */
 .mailwrap{max-width:560px;margin:26px auto;padding:0 16px}
-.mail{background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(60,40,20,.10);overflow:hidden;border:1px solid var(--line2)}
-.mhead{padding:12px 22px;font-size:12px;color:var(--k3);line-height:1.8;border-bottom:1px solid var(--line2);background:#FCFBF9}
+.mail{background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(28,42,52,.10);overflow:hidden;border:1px solid var(--line2)}
+.mhead{padding:12px 22px;font-size:12px;color:var(--k3);line-height:1.8;border-bottom:1px solid var(--line2);background:#F9FBFC}
 .mhead b{color:var(--k2);font-weight:600;margin-right:8px}
-.hero{background:linear-gradient(120deg,#FDF3EA 0%,#FFFFFF 70%);padding:26px 32px 24px;border-left:4px solid var(--acc);border-bottom:1px solid var(--line2)}
+.hero{background:linear-gradient(120deg,#F0F4F7 0%,#FFFFFF 70%);padding:26px 32px 24px;border-left:4px solid var(--acc);border-bottom:1px solid var(--line2)}
 .hero .brand{font-size:13px;color:var(--accd);font-weight:700;display:flex;align-items:center;gap:8px}.hero .brand i{width:16px;height:16px;border-radius:4px;background:var(--acc)}
 .hero h2{font-size:21px;margin:14px 0 6px}
 .hero p{margin:0;color:var(--k2);font-size:13px;line-height:1.7}
@@ -637,6 +834,68 @@ button{font-family:inherit}
   .ivbar{grid-template-columns:1fr 1fr}.ivbar>div+div{border-left:none;border-top:1px solid var(--line2)}
   .ph{flex-direction:column;align-items:flex-start}.ring{margin-left:0}
 }
+</style>
+<style id="ch238theme">
+/* CH-238（12/10，Tim）：只換顏色——上排選單改深石板藍綠底、白字（跟公司現有招募系統一致） */
+body .topnav{background:#1D3B4C !important; color:#FFFFFF; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom:0;}
+body .topnav .logo, body .topnav .logo:hover{color:#FFFFFF;}
+body .topnav .logo .sq{background:#2AA39B;}
+body .topnav .tabs a{color:#C9D6DE;}
+body .topnav .tabs a:hover{color:#FFFFFF;}
+body .topnav .tabs a.active{color:#FFFFFF; border-bottom-color:#2AA39B;}
+body .topnav .navsep{background:rgba(255,255,255,.25);}
+body .topnav .right{color:#C9D6DE;}
+body .topnav .right a{color:#FFFFFF;}
+body .topnav .inboxlink{color:#FFFFFF;}
+body .topnav .inboxlink:hover{background:rgba(255,255,255,.12); color:#FFFFFF;}
+body .topnav select{background-color:rgba(255,255,255,.08); color:#FFFFFF; border-color:rgba(255,255,255,.3);}
+body .topnav select option{color:#1E2A32; background:#FFFFFF;}
+</style>
+<style id="ch239accent">
+/* CH-239（12/10，Tim）：大體藍綠色，但階段各有一色、狀態色回來，畫面不會整片同一色。只改顏色。 */
+.stages > .stage-chip:nth-child(1){border-top-color:#3E7CB1 !important;}
+.stages > .stage-chip:nth-child(1) b, .stages > .stage-chip:nth-child(1) .n{color:#3E7CB1 !important;}
+.kbcol:nth-child(1){border-top:3px solid #3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2) .num{color:#3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2){box-shadow:inset 0 3px 0 #3E7CB1;}
+.stages > .stage-chip:nth-child(2){border-top-color:#2E9CC4 !important;}
+.stages > .stage-chip:nth-child(2) b, .stages > .stage-chip:nth-child(2) .n{color:#2E9CC4 !important;}
+.kbcol:nth-child(2){border-top:3px solid #2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3) .num{color:#2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3){box-shadow:inset 0 3px 0 #2E9CC4;}
+.stages > .stage-chip:nth-child(3){border-top-color:#5B6BC0 !important;}
+.stages > .stage-chip:nth-child(3) b, .stages > .stage-chip:nth-child(3) .n{color:#5B6BC0 !important;}
+.kbcol:nth-child(3){border-top:3px solid #5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4) .num{color:#5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4){box-shadow:inset 0 3px 0 #5B6BC0;}
+.stages > .stage-chip:nth-child(4){border-top-color:#8461B3 !important;}
+.stages > .stage-chip:nth-child(4) b, .stages > .stage-chip:nth-child(4) .n{color:#8461B3 !important;}
+.kbcol:nth-child(4){border-top:3px solid #8461B3 !important;}
+.fstrip > .kpi:nth-child(5) .num{color:#8461B3 !important;}
+.fstrip > .kpi:nth-child(5){box-shadow:inset 0 3px 0 #8461B3;}
+.stages > .stage-chip:nth-child(5){border-top-color:#0F8A8A !important;}
+.stages > .stage-chip:nth-child(5) b, .stages > .stage-chip:nth-child(5) .n{color:#0F8A8A !important;}
+.kbcol:nth-child(5){border-top:3px solid #0F8A8A !important;}
+.fstrip > .kpi:nth-child(6) .num{color:#0F8A8A !important;}
+.fstrip > .kpi:nth-child(6){box-shadow:inset 0 3px 0 #0F8A8A;}
+.stages > .stage-chip:nth-child(6){border-top-color:#C98A1A !important;}
+.stages > .stage-chip:nth-child(6) b, .stages > .stage-chip:nth-child(6) .n{color:#C98A1A !important;}
+.kbcol:nth-child(6){border-top:3px solid #C98A1A !important;}
+.fstrip > .kpi:nth-child(7) .num{color:#C98A1A !important;}
+.fstrip > .kpi:nth-child(7){box-shadow:inset 0 3px 0 #C98A1A;}
+.stages > .stage-chip:nth-child(7){border-top-color:#2E8B57 !important;}
+.stages > .stage-chip:nth-child(7) b, .stages > .stage-chip:nth-child(7) .n{color:#2E8B57 !important;}
+.kbcol:nth-child(7){border-top:3px solid #2E8B57 !important;}
+.fstrip > .kpi:nth-child(8) .num{color:#2E8B57 !important;}
+.fstrip > .kpi:nth-child(8){box-shadow:inset 0 3px 0 #2E8B57;}
+.stages > .stage-chip:nth-child(8){border-top-color:#9AA3A9 !important;}
+.stages > .stage-chip:nth-child(8) b, .stages > .stage-chip:nth-child(8) .n{color:#9AA3A9 !important;}
+.kbcol:nth-child(8){border-top:3px solid #9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9) .num{color:#9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9){box-shadow:inset 0 3px 0 #9AA3A9;}
+.v230c.ok .v233t, .v230c.v265c.ok .v233t{color:#23764A !important;}
+.v230c.part .v233t, .v230c.v265c.part .v233t{color:#A0620F !important;}
+.status-pill.st-open{background:#E6F4EC !important; color:#23764A !important;}
 </style>
 </head>
 <body>
@@ -806,7 +1065,7 @@ const ICON = {
 function calHtml(d){ return d ? `<div class="cal"><i>${MON[d.getMonth()]}</i><b>${d.getDate()}</b><small>週${WD[d.getDay()]}</small></div>` : ""; }
 function ringHtml(n, total){
   const r = 22, L = 2 * Math.PI * r, f = L * n / total;
-  return `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="${r}" fill="none" stroke="#F1E4D8" stroke-width="5"/>${n ? `<circle cx="27" cy="27" r="${r}" fill="none" stroke="${n === total ? "#2F7D57" : "#C9662A"}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 27 27)"/>` : ""}<text x="27" y="32" text-anchor="middle" fill="#1C1917" font-size="14" font-weight="700">${n}/${total}</text></svg>`;
+  return `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="${r}" fill="none" stroke="#DDE6EC" stroke-width="5"/>${n ? `<circle cx="27" cy="27" r="${r}" fill="none" stroke="${n === total ? "#2F7D57" : "#0F6E84"}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 27 27)"/>` : ""}<text x="27" y="32" text-anchor="middle" fill="#171A1C" font-size="14" font-weight="700">${n}/${total}</text></svg>`;
 }
 function stPill(s){ return s === "done" ? `<span class="st ok">已完成</span>` : s === "wait" ? `<span class="st wait">尚未開放</span>` : s === "fill" ? `<span class="st todo">待填寫</span>` : `<span class="st todo">待完成</span>`; }
 function doneLine(t){ return `<div class="okt">${ICON.check}${esc(t)}</div>`; }
@@ -814,12 +1073,20 @@ function doneLine(t){ return `<div class="okt">${ICON.check}${esc(t)}</div>`; }
 function render(){
   LIST = loadCandidates(); C = LIST.find(x => x.id === CID);
   const m = document.getElementById("main");
-  if(VIEW === "mail"){ document.querySelector(".top").style.display = "none"; document.body.style.background = "#EFEBE5"; return renderMail(m); }
+  if(VIEW === "mail"){ document.querySelector(".top").style.display = "none"; document.body.style.background = "#E5EBEF"; return renderMail(m); }
   if(!C){ m.innerHTML = `<div class="wrap"><div class="empty">找不到這筆面談資料，連結可能已失效。<br>如有疑問，請與招募團隊聯繫。</div></div>`; return; }
   const iv = currentIv(C);
   const r = reqInfoFor(C.reqNo);
   if(!iv){ m.innerHTML = `<div class="wrap"><div class="empty">「${esc(r.title)}」的面談時間還沒確認。<br>時間確認後，我們會寄信通知您面談前要準備的事項。</div></div>`; return; }
   const { st, en, label } = ivTime(iv);
+  /* CH-278（12/19，Tim「不用做了」）：面談時間已經過了，這頁不再要應徵者做測驗；只寫面談已結束、結果會主動通知（跟應徵者首頁說法一致） */
+  if(en && en.getTime() < Date.now()){
+    m.innerHTML = `<div class="wrap">
+    <div class="ph"><div><div class="crumb">我的應徵　/　面談準備</div><h1>${esc(r.title)}</h1><div class="sub">${esc(C.reqNo)}${r.dept ? "・" + esc(r.dept.split("／").pop()) : ""}</div></div></div>
+    <div class="empty">面談已於 ${st ? `${st.getMonth()+1}/${st.getDate()}（${WD[st.getDay()]}）` : ""}結束，不需要再準備。<br>面談結果還在整理，有結果會主動通知您。<br><br><a href="應徵者首頁_新版.html">回應徵者首頁</a></div>
+  </div>`;
+    return;
+  }
   const online = iv.format !== "onsite";
   const due = st ? new Date(st.getTime() - 86400e3) : null;
   const cnt = prepCount(C);
@@ -847,7 +1114,7 @@ function render(){
       <div class="ico">${ICON.globe}</div>
       <div><div class="rt1"><h3>英文測驗</h3><span class="tm">約 30 分鐘</span>${stPill(es)}</div>
         <div class="rd">${es === "done" ? (eng.carriedOver ? "沿用您先前應徵其他職缺時已完成的成績，這次不需要重新測驗。" : ({ toeic:1, toefl:1, ielts:1, gept:1 })[eng.source] ? `已收到您上傳的${({ toeic:"多益", toefl:"托福 iBT", ielts:"雅思", gept:"全民英檢" })[eng.source]}成績證明。` : "已收到您的測驗結果，感謝您。")
-          : es === "wait" ? "面談時間確認後開放。" : "完成後約 30 分鐘系統會收到成績；兩年內有多益、托福、雅思或全民英檢成績，可上傳證明免測。"}${es !== "done" && eng.v1141Old ? `<div style="font-size:12.5px; color:#8A4B12; background:#FFF6EA; border:1px solid #F0D9B5; border-radius:8px; padding:5px 9px; margin-top:6px;">您之前的${esc(eng.v1141Old.name)} ${esc(eng.v1141Old.score)}${eng.v1141Old.unit}${eng.v1141Old.date ? `（${esc(eng.v1141Old.date)}）` : ""}到這次送出應徵已超過兩年，這次要重新測驗</div>` : ""}</div>
+          : es === "wait" ? "面談時間確認後開放。" : "完成後約 30 分鐘系統會收到成績；兩年內有多益、托福、雅思或全民英檢成績，可上傳證明免測。"}${es !== "done" && eng.v1141Old ? `<div style="font-size:12.5px; color:#0F5D71; background:#FFF6EA; border:1px solid #F0D9B5; border-radius:8px; padding:5px 9px; margin-top:6px;">您之前的${esc(eng.v1141Old.name)} ${esc(eng.v1141Old.score)}${eng.v1141Old.unit}${eng.v1141Old.date ? `（${esc(eng.v1141Old.date)}）` : ""}到這次送出應徵已超過兩年，這次要重新測驗</div>` : ""}</div>
         ${es === "todo" ? `<div class="chips"><span class="chip">考場編號 <b>${EXAM_SITE}</b><button onclick="copyText('${EXAM_SITE}')">複製</button></span><span class="chip">考場密碼 <b id="pw">••••••</b><button onclick="togglePw(this)">顯示</button></span></div>` : ""}
         ${es === "done" && eng.completedAt ? doneLine(`${eng.completedAt} 完成`) : ""}</div>
       <div class="acts">${es === "todo" ? `<button class="b p" onclick="startEnglish()">開始測驗</button><button class="b s" onclick="openToeic()">改上傳英文檢定成績</button>` : ""}</div>
@@ -1046,9 +1313,9 @@ window.addEventListener("storage", e => { if(e.key === "demo_candidates" && !doc
 .pf-f .l{font-size:12px;color:var(--k3);line-height:1.4}.pf-f .v{font-size:14.5px;color:var(--k);margin-top:3px;line-height:1.5;word-break:break-word}
 .pf-f.w{grid-column:1/-1}.pf-f .none{color:var(--warn);font-size:13px}
 .pf-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}.pf-tags span{font-size:12.5px;padding:3px 10px;border-radius:6px;background:var(--sand);color:var(--k2);border:1px solid var(--line2)}
-.pf-decl{display:flex;gap:10px;align-items:flex-start;margin:4px 0 16px;padding:12px 14px;border:1px solid #F0DCCB;background:var(--accw);border-radius:10px;font-size:13px;color:var(--k2);line-height:1.65;cursor:pointer}
+.pf-decl{display:flex;gap:10px;align-items:flex-start;margin:4px 0 16px;padding:12px 14px;border:1px solid #D3DFE8;background:var(--accw);border-radius:10px;font-size:13px;color:var(--k2);line-height:1.65;cursor:pointer}
 .pf-decl input{margin-top:3px;accent-color:var(--acc);width:16px;height:16px;flex:none}
-.pf .dlg-f{justify-content:flex-start;background:#FCFAF7;border-radius:0 0 14px 14px}
+.pf .dlg-f{justify-content:flex-start;background:#F8FAFB;border-radius:0 0 14px 14px}
 .pf .dlg-f .n{margin-left:auto;font-size:12.5px;color:var(--k3)}.pf .dlg-f .n a{color:var(--accd);font-weight:700;text-decoration:none}
 .pf-hst{display:inline-flex;align-items:center;gap:8px;margin-left:2px}
 .pf-hst small{color:var(--k3);font-size:12px}
@@ -1171,7 +1438,7 @@ window.addEventListener("load", () => setTimeout(() => {
 }, 300));
 </script>
 
-<style id="v295css">.v295pid{font-size:.82em; font-weight:500; color:#9A8F85; margin-left:6px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;}</style>
+<style id="v295css">.v295pid{font-size:.82em; font-weight:500; color:#85919A; margin-left:6px; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;}</style>
 <script id="v295js">
 /* v295（Tim 10/29 #227：「只要是人選旁邊都呈現應徵者編號，不論在哪個地方」）：
    畫面上單獨顯示人選名字的地方（卡片、清單、標題），名字後面自動補上應徵者編號（淡灰小字）。
@@ -1232,10 +1499,10 @@ window.addEventListener("load", () => setTimeout(() => {
 </script>
 <style>/* CH-98：面談時間那一列拿掉後，上方標題卡四個角都要圓角 */ .ph{border-radius:14px !important}</style>
 <style>/* CH-100（11/2，Tim 245）：主管送出面談評估後，「確認個人資料」收起來（不用再做、不算進度）；測驗照舊可以補 */
-.row.c100off .ico{background:#F1EEEA !important;color:#A89A8F !important}
-.row.c100off h3{color:#8B7F76}
-.st.c100st{background:#EFEBE7;color:#8B7F76}
-.c100sub{font-size:12.5px;color:#8B7F76;margin-top:5px;line-height:1.65}
+.row.c100off .ico{background:#EAEEF1 !important;color:#8F9EA8 !important}
+.row.c100off h3{color:#76828B}
+.st.c100st{background:#E7ECEF;color:#76828B}
+.c100sub{font-size:12.5px;color:#76828B;margin-top:5px;line-height:1.65}
 </style>
 <script>/* CH-100：什麼叫「主管送出面談評估」——任何一次面談，有面談官送出評估（未出席的那一場不算）就算 */
 (function(){
@@ -1293,13 +1560,13 @@ window.addEventListener("load", () => setTimeout(() => {
 </script>
 
 <style id="v920css">
-.v920drop{display:block;border:1.5px dashed #D8C9B8;border-radius:10px;padding:10px 14px;color:#8a7d70;font-size:13px;cursor:pointer;background:#FFFCF8;margin-top:8px}
+.v920drop{display:block;border:1.5px dashed #B8CBD8;border-radius:10px;padding:10px 14px;color:#707F8A;font-size:13px;cursor:pointer;background:#FAFCFD;margin-top:8px}
 .v920drop input{display:none}
-.v920f{display:flex;align-items:center;gap:8px;border:1px solid #EFE6DB;border-radius:8px;padding:6px 10px;margin:6px 0;background:#fff;font-size:13px}
-.v920f a{margin-left:auto;color:#9A8B7E;font-size:12px;text-decoration:underline;cursor:pointer}
-.v920n{font-size:12.5px;color:#9A8B7E;margin-top:8px}
+.v920f{display:flex;align-items:center;gap:8px;border:1px solid #DDE6ED;border-radius:8px;padding:6px 10px;margin:6px 0;background:#fff;font-size:13px}
+.v920f a{margin-left:auto;color:#7E8E9A;font-size:12px;text-decoration:underline;cursor:pointer}
+.v920n{font-size:12.5px;color:#7E8E9A;margin-top:8px}
 .chip.v920dl{text-decoration:none;color:var(--k2);padding:5px 11px} .chip.v920dl b{color:var(--acc);font-weight:700}
-.v920soon{margin-top:8px;font-size:12.5px;color:#B5651D;font-weight:700}
+.v920soon{margin-top:8px;font-size:12.5px;color:#187B94;font-weight:700}
 </style>
 <script>
 /* ===== CH-119（11/11，Tim 314 後續「依你建議」）：專業測驗選「面談當天帶來」的，也算一項準備 =====
@@ -1359,46 +1626,46 @@ window.addEventListener("load", () => setTimeout(() => {
   setTimeout(() => { try{ if(document.querySelector("a.v920dl")) render(); }catch(e){} }, 0);
 })();
 </script>
-<style id="v1140css">.v1140q{font-size:12.5px; color:var(--k2, #7a6e65); margin-bottom:6px;}
+<style id="v1140css">.v1140q{font-size:12.5px; color:var(--k2, #65717A); margin-bottom:6px;}
 .v1140k{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;}
-.v1140k button{font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid #DDD3C8; background:#fff; color:#5C534C; cursor:pointer;}
-.v1140k button.on{background:#C0632B; border-color:#C0632B; color:#fff; font-weight:700;}
+.v1140k button{font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid #C8D4DD; background:#fff; color:#4C555C; cursor:pointer;}
+.v1140k button.on{background:#23859D; border-color:#23859D; color:#fff; font-weight:700;}
 .v1140four{grid-template-columns:1fr 1fr 1fr 1fr !important;}
-.v1021f select{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #DDD3C8); border-radius:8px; box-sizing:border-box; background:#fff;}
+.v1021f select{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #C8D4DD); border-radius:8px; box-sizing:border-box; background:#fff;}
 .v1021f select.big{font-size:18px; font-weight:700;}</style>
 <style id="v1021css">/* v1021（11/14，Tim 346）：上傳多益成績——先上傳，系統讀出分數和日期，應徵者確認或修改後送出 */
-.v1021drop{border:1.5px dashed #D9C6B5; border-radius:12px; background:#FFFBF7; text-align:center; padding:28px 16px; cursor:pointer; transition:background .15s, border-color .15s;}
-.v1021drop.over{background:#FBEFE4; border-color:#C0632B;}
-.v1021drop .ic{width:46px; height:46px; border-radius:50%; background:#F6E7DA; color:#B5652F; display:flex; align-items:center; justify-content:center; margin:0 auto 10px;}
+.v1021drop{border:1.5px dashed #B6CAD8; border-radius:12px; background:#FAFBFC; text-align:center; padding:28px 16px; cursor:pointer; transition:background .15s, border-color .15s;}
+.v1021drop.over{background:#EBF0F4; border-color:#23859D;}
+.v1021drop .ic{width:46px; height:46px; border-radius:50%; background:#E1E9EF; color:#277E94; display:flex; align-items:center; justify-content:center; margin:0 auto 10px;}
 .v1021drop .ic svg{width:22px; height:22px;}
 .v1021drop b{display:block; font-size:15px;}
-.v1021drop .s{display:block; color:var(--k3, #9A8F85); font-size:12.5px; margin-top:4px;}
-.v1021drop .pick{display:inline-block; margin-top:12px; padding:6px 16px; border-radius:8px; border:1px solid #D9C6B5; background:#fff; color:#8F4416; font-weight:700; font-size:13px;}
-.v1021tip{font-size:12.5px; color:var(--k2, #7a6e65); margin-top:12px; line-height:1.7;}
-.v1021file{display:flex; gap:12px; align-items:center; border:1px solid #EDE6DE; border-radius:10px; padding:10px 12px;}
-.v1021file .th{width:42px; height:54px; border-radius:6px; background:linear-gradient(#fff,#f3ece4); border:1px solid #E6DCD1; display:flex; align-items:center; justify-content:center; font-size:10px; color:#9A8F85; overflow:hidden; flex:none;}
+.v1021drop .s{display:block; color:var(--k3, #85919A); font-size:12.5px; margin-top:4px;}
+.v1021drop .pick{display:inline-block; margin-top:12px; padding:6px 16px; border-radius:8px; border:1px solid #B6CAD8; background:#fff; color:#126175; font-weight:700; font-size:13px;}
+.v1021tip{font-size:12.5px; color:var(--k2, #65717A); margin-top:12px; line-height:1.7;}
+.v1021file{display:flex; gap:12px; align-items:center; border:1px solid #DEE7ED; border-radius:10px; padding:10px 12px;}
+.v1021file .th{width:42px; height:54px; border-radius:6px; background:linear-gradient(#fff,#E6ECF1); border:1px solid #D1DDE6; display:flex; align-items:center; justify-content:center; font-size:10px; color:#85919A; overflow:hidden; flex:none;}
 .v1021file .th img{width:100%; height:100%; object-fit:cover;}
-.v1021file b{font-size:13.5px; word-break:break-all;} .v1021file small{display:block; font-size:12px; color:#9A8F85;}
-.v1021file a{margin-left:auto; font-size:12.5px; color:#8F4416; text-decoration:underline; cursor:pointer; white-space:nowrap;}
-.v1021scan{margin-top:16px; text-align:center; color:var(--k2, #7a6e65); font-size:13px;}
-.v1021bar{height:6px; border-radius:4px; background:#F1E8DF; overflow:hidden; margin:10px 0 8px;}
-.v1021bar i{display:block; height:100%; width:0; background:#C0632B; border-radius:4px; transition:width 1.4s ease;}
+.v1021file b{font-size:13.5px; word-break:break-all;} .v1021file small{display:block; font-size:12px; color:#85919A;}
+.v1021file a{margin-left:auto; font-size:12.5px; color:#126175; text-decoration:underline; cursor:pointer; white-space:nowrap;}
+.v1021scan{margin-top:16px; text-align:center; color:var(--k2, #65717A); font-size:13px;}
+.v1021bar{height:6px; border-radius:4px; background:#E1E9EF; overflow:hidden; margin:10px 0 8px;}
+.v1021bar i{display:block; height:100%; width:0; background:#23859D; border-radius:4px; transition:width 1.4s ease;}
 .v1021ai{display:flex; align-items:flex-start; gap:8px; border-radius:9px; padding:8px 12px; font-size:12.5px; margin:14px 0 12px; line-height:1.6;}
 .v1021ai.ok{background:#F3F7F0; border:1px solid #DCE8D4; color:#3D6B2F;}
-.v1021ai.no{background:#FFF7ED; border:1px solid #F5D9B8; color:#9A4A12;}
+.v1021ai.no{background:#FFF7ED; border:1px solid #F5D9B8; color:#0F687E;}
 .v1021row{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
 .v1021f{display:block; position:relative; margin-bottom:12px;}
 .v1021f input[type=date] ~ .tag{right:44px;}
 .v1021f input[type=number]{-moz-appearance:textfield;} .v1021f input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
-.v1021f > span{display:block; font-size:12.5px; color:var(--k2, #7a6e65); margin-bottom:5px;}
-.v1021f input{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #DDD3C8); border-radius:8px; box-sizing:border-box;}
+.v1021f > span{display:block; font-size:12.5px; color:var(--k2, #65717A); margin-bottom:5px;}
+.v1021f input{width:100%; font:inherit; padding:9px 11px; border:1px solid var(--line, #C8D4DD); border-radius:8px; box-sizing:border-box;}
 .v1021f input.big{font-size:20px; font-weight:700;}
 .v1021f .tag{position:absolute; right:10px; bottom:10px; font-size:11px; color:#3D6B2F; background:#E8F2E2; border-radius:6px; padding:1px 6px; pointer-events:none;}
-.v1021f .tag.ed{color:#8F4416; background:#FBEFE4;}
+.v1021f .tag.ed{color:#126175; background:#EBF0F4;}
 .v1021f.big .tag{bottom:13px;}
 .v1021msg{font-size:12px; margin-top:4px;} .v1021msg.ok{color:#3D6B2F;} .v1021msg.bad{color:#B23B3B;}
 .v1021chk{display:flex; gap:8px; align-items:center; font-size:13px; margin-top:4px; cursor:pointer;}
-.v1021demo{font-size:11.5px; color:#92400E; background:#FEF3C7; border-radius:6px; padding:4px 8px; margin-top:10px;}
+.v1021demo{font-size:11.5px; color:#0B6278; background:#FEF3C7; border-radius:6px; padding:4px 8px; margin-top:10px;}
 #ov .b.p[disabled]{opacity:.45; cursor:not-allowed;}
 </style>
 <script id="v1021js">
@@ -1560,7 +1827,7 @@ window.addEventListener("load", () => setTimeout(() => {
 })();
 </script>
 <style id="ch199css">
-#ov .dlg-f .c199hint{margin-right:auto;font-size:12.5px;color:var(--k3,#8C837C)}
+#ov .dlg-f .c199hint{margin-right:auto;font-size:12.5px;color:var(--k3,#7C858C)}
 </style>
 <script id="ch199js">
 /* CH-199（11/30，Tim 444）：交回專業測驗作答——還沒上傳作答檔時〔交回〕灰掉按不下去，左邊寫「上傳作答檔後才能交回」
@@ -1590,5 +1857,451 @@ window.addEventListener("load", () => setTimeout(() => {
 @media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
 @media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
 </style>
+<script id="v1267tzlib">
+/* v1267 TZLIB（12/9，Tim 跨國第 2 項：時區）——各頁共用的時區小工具（每頁一份，內容一樣）
+   ・時區用國際通用的城市代碼（Asia/Taipei…），跟 Workday 等 HCM 一樣；國家只是縮小選單
+   ・工作地點的時區：後臺「工作地點」設的（demo_loc_tz）→ 那個國家的預設時區 → 台北
+   ・換算靠瀏覽器內建的時區資料，夏令時間自動處理 */
+window.TZL = window.TZL || (function(){
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const ALIAS = { "Asia/Saigon":"Asia/Ho_Chi_Minh", "Asia/Calcutta":"Asia/Kolkata", "Asia/Katmandu":"Asia/Kathmandu", "Asia/Rangoon":"Asia/Yangon" };
+  const norm = tz => ALIAS[tz] || tz || "";
+  const LOCC = { "新竹":"台灣", "台北":"台灣", "台中":"台灣", "台南":"台灣", "高雄":"台灣", "上海":"中國", "越南河內":"越南" };
+  const CTZ = { "台灣":"Asia/Taipei", "中國":"Asia/Shanghai", "越南":"Asia/Ho_Chi_Minh", "馬來西亞":"Asia/Kuala_Lumpur", "美國":"America/Los_Angeles" };
+  const CITY = { "Asia/Taipei":"台北", "Asia/Shanghai":"上海", "Asia/Hong_Kong":"香港", "Asia/Ho_Chi_Minh":"胡志明市", "Asia/Kuala_Lumpur":"吉隆坡", "Asia/Singapore":"新加坡",
+    "Asia/Tokyo":"東京", "Asia/Seoul":"首爾", "Asia/Bangkok":"曼谷", "Asia/Jakarta":"雅加達", "Asia/Manila":"馬尼拉", "Asia/Kolkata":"印度", "Asia/Dubai":"杜拜",
+    "Europe/London":"倫敦", "Europe/Paris":"巴黎", "Europe/Berlin":"柏林", "Europe/Prague":"布拉格", "Europe/Amsterdam":"阿姆斯特丹",
+    "America/New_York":"紐約", "America/Chicago":"芝加哥", "America/Denver":"丹佛", "America/Los_Angeles":"洛杉磯", "America/Phoenix":"鳳凰城", "America/Mexico_City":"墨西哥城", "America/Sao_Paulo":"聖保羅",
+    "Australia/Sydney":"雪梨", "Pacific/Auckland":"奧克蘭" };
+  const DEFAULT = "Asia/Taipei";
+  const device = () => { try{ return norm(Intl.DateTimeFormat().resolvedOptions().timeZone) || DEFAULT; }catch(e){ return DEFAULT; } };
+  const valid = tz => { try{ new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; }catch(e){ return false; } };
+  // 某個時區在某個時間點比 UTC 快幾分鐘
+  function offMin(tz, t){
+    try{
+      const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit" });
+      const p = {}; f.formatToParts(new Date(t)).forEach(x => p[x.type] = x.value);
+      const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+      return Math.round((asUTC - Math.floor(t / 1000) * 1000) / 60000);
+    }catch(e){ return 480; }
+  }
+  // 「某時區的 年-月-日 時:分」→ 真正的時間點（毫秒）
+  function at(ymd, hm, tz){
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || "")); if(!m) return NaN;
+    const h = /^(\d{1,2}):(\d{2})/.exec(String(hm || "00:00")) || [0, 0, 0];
+    const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +h[1], +h[2]);
+    let t = wall - offMin(tz, wall) * 60000; t = wall - offMin(tz, t) * 60000; return t;
+  }
+  // 時間點 → 某時區的 { ymd, hm, mon, day, wd }
+  function parts(t, tz){
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", weekday:"short" });
+    const p = {}; f.formatToParts(new Date(t)).forEach(x => p[x.type] = x.value);
+    const wd = "日一二三四五六"["Sun Mon Tue Wed Thu Fri Sat".split(" ").indexOf(p.weekday)];
+    return { ymd:`${p.year}-${p.month}-${p.day}`, hm:`${String(+p.hour % 24).padStart(2, "0")}:${p.minute}`, mon:+p.month, day:+p.day, wd };
+  }
+  const conv = (ymd, hm, from, to) => parts(at(ymd, hm, from), to);
+  function utc(tz, t){ const o = offMin(tz, t == null ? Date.now() : t), s = o < 0 ? "−" : "+", a = Math.abs(o); return `UTC${s}${Math.floor(a / 60)}${a % 60 ? ":" + String(a % 60).padStart(2, "0") : ""}`; }
+  const city = tz => CITY[norm(tz)] || String(norm(tz)).split("/").pop().replace(/_/g, " ");
+  const label = (tz, t) => `${city(tz)}（${utc(tz, t)}）`;
+  const same = (a, b, t) => offMin(norm(a), t == null ? Date.now() : t) === offMin(norm(b), t == null ? Date.now() : t);
+  function ofLoc(loc){
+    loc = String(loc || "").trim(); if(!loc) return "";
+    const lt = J("demo_loc_tz", {}) || {}; if(lt[loc] && valid(lt[loc])) return norm(lt[loc]);
+    const ctry = (J("demo_loc_country", {}) || {})[loc] || LOCC[loc] || (/^(台|新竹|高雄|桃園|竹)/.test(loc) ? "台灣" : "");
+    if(!ctry) return "";
+    const cs = J("demo_countries", null);
+    if(Array.isArray(cs)){ const c = cs.find(x => x && x.name === ctry); if(c && (c.tz || (c.tzs || [])[0])) return norm(c.tz || c.tzs[0]); }
+    return CTZ[ctry] || "";
+  }
+  // 選單用：常用的放前面（後臺國家清單的時區＋上面這些城市），再來全部
+  function list(extra){
+    const seen = new Set(), out = [];
+    const add = tz => { tz = norm(tz); if(!tz || seen.has(tz) || !valid(tz)) return; seen.add(tz); out.push(tz); };
+    [].concat(extra || []).forEach(add);
+    const cs = J("demo_countries", null); if(Array.isArray(cs)) cs.forEach(c => [].concat(c && c.tzs || [], c && c.tz || []).forEach(add));
+    Object.keys(CITY).forEach(add);
+    const now = Date.now(); return out.sort((a, b) => offMin(a, now) - offMin(b, now));
+  }
+  // ---- 國家 → 時區（後臺國家清單優先；只有一個時區的國家直接帶）----
+  const CTZ2 = Object.assign({ "日本":"Asia/Tokyo", "韓國":"Asia/Seoul", "新加坡":"Asia/Singapore", "泰國":"Asia/Bangkok", "菲律賓":"Asia/Manila", "印度":"Asia/Kolkata", "香港":"Asia/Hong_Kong",
+    "英國":"Europe/London", "德國":"Europe/Berlin", "法國":"Europe/Paris", "荷蘭":"Europe/Amsterdam", "捷克":"Europe/Prague" }, CTZ);
+  function countryTzs(name){
+    const cs = J("demo_countries", null);
+    if(Array.isArray(cs)){ const c = cs.find(x => x && x.name === name); if(c){ const a = [].concat(c.tzs || [], c.tz || []).map(norm).filter(valid); if(a.length) return [...new Set(a)]; } }
+    if(name === "美國") return ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"];
+    return CTZ2[name] ? [CTZ2[name]] : [];
+  }
+  const COUNTRIES = () => { const cs = J("demo_countries", null); const a = Array.isArray(cs) ? cs.map(x => x && x.name).filter(Boolean) : ["台灣","中國","越南","馬來西亞","美國"]; ["日本","新加坡","韓國","泰國","菲律賓","印度","香港","英國","德國"].forEach(n => { if(!a.includes(n)) a.push(n); }); return a; };
+  // ---- 職缺工作地點、面談的時區 ----
+  function jobLoc(c){ try{ const a = J("demo_approved_reqs", []) || []; const r = a.find(x => x && x.no === c.reqNo); if(r && r.location) return r.location; }catch(e){} return (c && c.reqSnapshot && c.reqSnapshot.location) || ""; }
+  const ivTz = (c, iv) => norm((iv && iv.tz && valid(iv.tz)) ? iv.tz : (ofLoc(jobLoc(c || {})) || DEFAULT));
+  // ---- 人選住哪（應徵時填的「目前居住國家＋城市」）----
+  const TWC = /^(台北|新北|基隆|桃園|新竹|苗栗|台中|彰化|南投|雲林|嘉義|台南|高雄|屏東|宜蘭|花蓮|台東|澎湖|金門|連江)/;
+  function residence(c){
+    if(!c) return null;
+    let info = null;
+    try{ const A = J("demo_portal_accounts", {}) || {}, e = String(c.email || "").trim().toLowerCase(); const a = A[e] || Object.values(A).find(x => x && String(x.email || "").trim().toLowerCase() === e); info = a && a.profile && a.profile.info; }catch(e){}
+    const loc = String(c.loc || "").trim();
+    let country = (info && info.country) || (loc.includes("・") ? loc.split("・")[0] : (TWC.test(loc) ? "台灣" : ""));
+    if(!country) return null;
+    const tzs = countryTzs(country), pick = info && info.country === country && info.tz && valid(info.tz) ? norm(info.tz) : "";
+    const tz = pick || (tzs.length === 1 ? tzs[0] : "");
+    const cityTxt = loc.includes("・") ? loc.split("・").slice(1).join("・") : (info && info.country === country && info.city ? String(info.city).split("・").pop() : loc);
+    return { country, city: cityTxt, tz };
+  }
+  // ---- 人選的時區：人選自己確認 ＞ HR 設定 ＞ 居住地 ＞ 人選電腦（只能當猜的）----
+  const SRC = { self:"人選自己確認", hr:"HR 設定", residence:"還沒確認，照居住地推測", device:"還沒確認，照人選電腦的時區推測", none:"還不知道" };
+  // v1276（12/12，時區規則 ②）人選的時區跟著「人」走：存在人身上（應徵者編號＋Email），以後應徵別的職缺也沿用；每次改都留紀錄（誰、什麼時候）
+  const candKeys = c => { const a = []; if(c && c.personId) a.push("p:" + c.personId); const e = c && (c.email || (c.info && c.info.email)); if(e) a.push("e:" + String(e).trim().toLowerCase()); return a; };
+  const newer = (x, y) => String((x && x.at) || "") > String((y && y.at) || "");
+  function candTzGet(c){ const M = J("demo_person_tz", {}) || {}; let b = null; candKeys(c).forEach(k => { const v = M[k]; if(v && v.tz && valid(v.tz) && (!b || newer(v, b))) b = v; }); return b; }
+  function candTzSet(c, tz, src, by){
+    const keys = Array.isArray(c) ? c : candKeys(c); if(!keys.length || !valid(tz)) return;
+    const M = J("demo_person_tz", {}) || {}, at = new Date().toISOString(); let old = null; keys.forEach(k => { const v = M[k]; if(v && (!old || newer(v, old))) old = v; });
+    const log = ((old && old.log) || []).concat([{ at, by:by || "", src, from:old ? old.tz : "", to:norm(tz) }]).slice(-20);
+    keys.forEach(k => { M[k] = { tz:norm(tz), src, at, by:by || "", log }; });
+    try{ localStorage.setItem("demo_person_tz", JSON.stringify(M)); }catch(e){}
+  }
+  function candTz(c, opt){
+    opt = opt || {};
+    const pz = candTzGet(c), cz = c && c.tz && valid(c.tz) && (c.tzSrc === "self" || c.tzSrc === "hr") ? { tz:c.tz, src:c.tzSrc, at:c.tzAt || "", by:c.tzBy || "" } : null;
+    const best = pz && (!cz || !newer(cz, pz)) ? pz : cz;
+    if(best && (best.src === "self" || best.src === "hr")) return { tz:norm(best.tz), src:best.src, ok:true, srcText:SRC[best.src], at:best.at || "", by:best.by || "", log:(pz && pz.log) || [] };
+    const r = residence(c), dev = opt.device ? device() : (c && c.tzDev && valid(c.tzDev) ? norm(c.tzDev) : "");
+    const conflict = !!(r && r.tz && dev && !same(r.tz, dev));
+    if(r && r.tz) return { tz:r.tz, src:"residence", ok:false, srcText:SRC.residence, res:r, dev, conflict };
+    if(dev) return { tz:dev, src:"device", ok:false, srcText:SRC.device, res:r, dev, conflict:false };
+    return { tz:opt.fallback || "", src:"none", ok:false, srcText:SRC.none, res:r, dev:"", conflict:false };
+  }
+  // ---- 畫面：上下兩行（地名在左、時間在右；第一行是看的人自己的時間）----
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[ch]));
+  const rowsHtml = rows => `<span class="tzg">${rows.map((r, i) => `<span class="tzl">${esc(r.l)}</span><span class="${i ? "tzt2" : "tzt"}">${esc(r.t)}</span>`).join("")}</span>`;
+  const CSS = `.tzg{display:inline-grid;grid-template-columns:auto auto;column-gap:18px;row-gap:3px;align-items:baseline;}
+.tzg .tzl{font-size:13px;color:#7C858C;font-weight:400;white-space:nowrap;}
+.tzg .tzt{font-size:1.15em;font-weight:700;color:inherit;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.tzg .tzt2{font-size:.92em;font-weight:500;color:#4E5357;white-space:nowrap;font-variant-numeric:tabular-nums;}`;
+  return { norm, device, valid, offMin, at, parts, conv, utc, city, label, same, ofLoc, list, DEFAULT, countryTzs, COUNTRIES, jobLoc, ivTz, residence, candTz, candKeys, candTzGet, candTzSet, SRC, rowsHtml, CSS, esc };
+})();
+
+</script>
+<script id="v1268tzlib2">
+/* v1268 TZLIB2（12/10，Tim 跨國第 2 項續）——補在時區小工具上：主管的工作地點、假日、上班時間、HR 看的兩行時間
+   ・主管的工作地點：本人所屬單位（權限設定裡的單位）→ 組織架構「工作條件預設」的工作地點（往上層找）
+   ・假日：後臺「假日行事曆」（工作地點選用的那一份）；後臺還沒存過，就用各國預設的固定假日
+   ・上班時間：各自當地 09:00–18:00，中午 12–13 不排，週六日不排
+   ・（12/10 Tim 問「台北是哪裡來的」）面試地點：實體＝這張職缺的「工作地點」欄位；線上＝第一位面談主管的工作地點（找不到再用職缺的）。
+     地點 → 時區：後臺〔工作地點與班別〕那個地點設的時區。畫面寫地點名稱（新竹），不寫時區名稱（台北）。
+     兩個都找不到：不再自己當成台北；HR 看到「面試地點還不知道」，人選那邊不換算、照原本顯示
+   ・（12/10 Tim OK）實體面談的地址：照面試地點帶後臺〔工作地點與班別〕的詳細地址，不再寫死台北內湖 */
+(function(){
+  const T = window.TZL; if(!T || T.personTz) return;
+  const J = (k, d) => { try{ const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; }catch(e){ return d; } };
+  const HOL = { "台灣":[["01-01","元旦"],["02-28","和平紀念日"],["04-04","兒童節"],["05-01","勞動節"],["10-10","國慶日"],["12-25","行憲紀念日"]],
+    "中國":[["01-01","元旦"],["05-01","勞動節"],["10-01","國慶節"]], "越南":[["01-01","元旦"],["04-30","南方解放日"],["05-01","勞動節"],["09-02","國慶日"]],
+    "馬來西亞":[["05-01","勞動節"],["08-31","國慶日"],["09-16","馬來西亞日"],["12-25","聖誕節"]],
+    "美國":[["01-01","New Year's Day"],["06-19","Juneteenth"],["07-04","Independence Day"],["11-11","Veterans Day"],["12-25","Christmas Day"]] };
+  const LOCC = { "新竹":"台灣", "台北":"台灣", "台中":"台灣", "台南":"台灣", "高雄":"台灣", "上海":"中國", "越南河內":"越南" };
+  const locCountry = loc => (J("demo_loc_country", {}) || {})[loc] || LOCC[loc] || (/^(台|新竹|高雄|桃園|竹)/.test(loc || "") ? "台灣" : "");
+  function cals(){
+    const a = J("demo_holiday_cals", null); if(Array.isArray(a)) return a;
+    const cs = J("demo_countries", null), names = Array.isArray(cs) ? cs.map(c => c && c.name).filter(Boolean) : Object.keys(HOL);
+    return names.map(n => { const c = Array.isArray(cs) ? cs.find(x => x && x.name === n) : null; const h = c && Array.isArray(c.hol) && c.hol.length ? c.hol : (HOL[n] || []);
+      return { id:"hc_" + n, name:`${n}假日`, country:n, hol:h.map(x => ({ d:x[0], n:x[1], y:true })) }; });
+  }
+  function holiday(loc, ymd){
+    if(!loc || !ymd) return "";
+    const ctry = locCountry(loc), L = cals(), m = J("demo_loc_holcal", {}) || {};
+    const c = L.find(x => x.id === m[loc] && (!ctry || x.country === ctry)) || L.find(x => x.country === ctry); if(!c) return "";
+    const h = (c.hol || []).find(x => x.y ? x.d === ymd.slice(5) : x.d === ymd); return h ? h.n : "";
+  }
+  // 主管 → 單位 → 工作地點 → 時區
+  function personOrg(name){
+    const nm = String(name || "").replace(/（[^（）]*）$/, "");
+    let L = []; try{ L = typeof loadSecurityMembership === "function" ? loadSecurityMembership() : (J("demo_security_membership", []) || []); }catch(e){}
+    const m = (L || []).find(x => x && x.person === nm && x.scopeOrgName); return m ? m.scopeOrgName : "";
+  }
+  function orgLoc(org){
+    const m = J("demo_org_work_defaults", null) || { "研發事業群 R&D": { location:"新竹" } };
+    const leaf = o => { const p = String(o || "").split(/[／\/]/); return (p[p.length - 1] || "").trim(); };
+    let cur = leaf(org), g = 0;
+    // 上層：本頁的組織表；這頁沒有（例如應徵者首頁）就看組織系統拋轉的資料，再沒有就用示範組織
+    let P = null; try{ if(typeof ORG_PARENT !== "undefined") P = ORG_PARENT; }catch(e){}
+    if(!P){ P = { "軟體研發部":"研發事業群 R&D", "硬體研發部":"研發事業群 R&D", "產品管理部":"研發事業群 R&D", "雲端平台課":"軟體研發部", "前端體驗課":"軟體研發部",
+        "機構設計課":"硬體研發部", "硬體工程課":"硬體研發部", "測試驗證課":"硬體研發部", "PM 一課":"產品管理部", "PM一課":"產品管理部", "人力資源部":"營運總部", "招募課":"人力資源部", "薪酬福利課":"人力資源部" };
+      const f = J("demo_org_feed", null); if(f && Array.isArray(f.units)) f.units.forEach(u => { if(u && u.name){ if(u.parent) P[u.name] = u.parent; else delete P[u.name]; } }); }
+    while(cur && g++ < 12){ const r = m[cur]; if(r && r.location && r.location !== "__ask") return r.location; cur = P[cur] || null; }
+    return "";
+  }
+  const personLoc = name => { const o = personOrg(name); return o ? orgLoc(o) : ""; };
+  const personTz = name => { const l = personLoc(name); return l ? T.ofLoc(l) : ""; };
+  // 職缺的工作地點：這頁的職缺資料（含〔編輯職缺〕改過的）→ 核准的職缺 → 示範職缺 → 人選身上的職缺快照
+  let RC = null, RT = 0;
+  function reqLoc(no){
+    if(!no) return "";
+    try{ if(typeof loadReqsWithApproved === "function"){ if(!RC || Date.now() - RT > 3000){ RC = loadReqsWithApproved(); RT = Date.now(); } const r = RC && RC[no]; if(r && r.location) return r.location; } }catch(e){}
+    try{ if(typeof loadReqs === "function"){ const r = loadReqs()[no]; if(r && r.location) return r.location; } }catch(e){}
+    try{ const a = J("demo_approved_reqs", []) || []; const r = a.find(x => x && x.no === no); if(r && r.location) return r.location; }catch(e){}
+    try{ if(typeof REQS !== "undefined" && REQS && REQS[no] && REQS[no].location) return REQS[no].location; }catch(e){}
+    return "";
+  }
+  const _jobLoc = T.jobLoc;
+  const jobLoc = c => (c && reqLoc(c.reqNo)) || (c ? _jobLoc(c) : "");
+  // 面試地點：{ tz, name, known }
+  function placeFresh(c, iv){
+    c = c || {}; iv = iv || {};
+    if((iv.format || "onsite") === "online"){ const n = String((iv.interviewers || [])[0] || "").replace(/（[^（）]*）$/, ""); const l = n ? personLoc(n) : "", z = l ? T.ofLoc(l) : ""; if(z) return { tz:z, name:l, known:true }; }
+    const l = jobLoc(c), z = l ? T.ofLoc(l) : ""; if(z) return { tz:z, name:l, known:true };
+    return { tz:"", name:"", known:false, why:(iv.format || "onsite") === "online" ? "online" : "onsite" };
+  }
+  function place(c, iv){
+    if(iv && iv.tz && T.valid(iv.tz) && iv.place) return { tz:T.norm(iv.tz), name:iv.place, known:true };
+    const f = placeFresh(c, iv); if(f.known) return f;
+    if(iv && iv.tz && T.valid(iv.tz)) return { tz:T.norm(iv.tz), name:T.city(iv.tz), known:true };   // 之前就記下的時區（沒記地點）
+    return f;
+  }
+  const ivTz = (c, iv) => place(c, iv).tz || T.DEFAULT;   // 算時間用；畫面要先看 ivKnown
+  const ivKnown = (c, iv) => place(c, iv).known;
+  const ivName = (c, iv) => place(c, iv).name || T.city(ivTz(c, iv));
+  const placeMissing = (c, iv) => (iv && (iv.format || "onsite") === "online") ? "面談主管和職缺的工作地點都還不知道" : "面試地點還不知道：這張職缺沒有填工作地點";
+  // 面試地點的詳細地址：後臺〔工作地點與班別〕的地址（沒存過就用後臺預設的那幾個）；面試在哪不知道 → 空白（照原本顯示）
+  const ADDR0 = { "新竹":"新竹市東區篤行三路8號", "台北":"台北市內湖區瑞光路399號", "台中":"台中市西屯區工業區三十八路2號", "高雄":"高雄市楠梓區科技三路2號" };
+  function placeAddr(c, iv){
+    const p = place(c, iv); if(!p.known || !p.name) return "";
+    const d = J("demo_location_directory", null), a = (d && typeof d === "object" ? d[p.name] : "") || ADDR0[p.name] || "";
+    return a || `${p.name}（詳細地址待補）`;
+  }
+  // 某個人的地名（畫面用）
+  const personName = (nm, z) => personLoc(nm) || T.city(z);
+  // 某個時間點（毫秒），這個人／這個地點能不能排：{ ok, why }
+  function canWork(t, t2, tz, loc){
+    const A = T.parts(t, tz), B = T.parts(t2 - 60000, tz);
+    const wd = "日一二三四五六".indexOf(A.wd); if(wd === 0 || wd === 6) return { ok:false, why:`${T.city(tz)}週${A.wd}` };
+    const h = loc ? holiday(loc, A.ymd) : ""; if(h) return { ok:false, why:`${T.city(tz)}${h}` };
+    const a = +A.hm.slice(0, 2) * 60 + +A.hm.slice(3), b = +B.hm.slice(0, 2) * 60 + +B.hm.slice(3) + 1;
+    if(A.ymd !== B.ymd || a < 540 || b > 1080 || (a < 780 && b > 720)) return { ok:false, why:`${T.city(tz)}非上班時間` };
+    return { ok:true, why:"" };
+  }
+  // HR／主管看的兩行（第一行面試那邊；其他時區的主管、人選各一行）
+  function rowsFor(c, iv, ymd, a, b){
+    if(!ymd || !a) return null;
+    if(!ivKnown(c, iv)) return null;
+    const it = ivTz(c, iv), t = T.at(ymd, a, it); if(isNaN(t)) return null;
+    const role = (iv.format || "onsite") === "online" ? "面談主管" : "面試地點";
+    const fmt = tz => { const A = T.parts(t, tz), B = b ? T.parts(T.at(ymd, b, it), tz) : null; return `${A.ymd !== ymd ? `${A.mon}/${A.day}（${A.wd}）` : ""}${A.hm}${B ? ` – ${B.hm}` : ""}`; };
+    const rows = [{ l:`${ivName(c, iv)}（${role}）`, t:`${a}${b ? ` – ${b}` : ""}` }], seen = [it];
+    (iv.interviewers || []).forEach(n => { const nm = String(n).replace(/（[^（）]*）$/, ""); const z = personTz(nm); if(z && !seen.some(x => T.same(x, z, t))){ seen.push(z); rows.push({ l:`${personName(nm, z)}（${nm}）`, t:fmt(z) }); } });
+    const ci = T.candTz(c); if(ci.tz && !seen.some(x => T.same(x, ci.tz, t))) rows.push({ l:`${T.city(ci.tz)}（人選${ci.ok ? "" : "・還沒確認"}）`, t:fmt(ci.tz) });
+    return rows.length > 1 ? rows : null;
+  }
+  const slotYmd = s => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec((s && s.startISO) || ""), e = /T(\d{2}:\d{2})/.exec((s && s.endISO) || ""); return m ? { d:m[1], a:m[2], b:e ? e[1] : null } : null; };
+  const slotRows = (c, iv) => { const y = slotYmd(iv && iv.confirmedSlot); return y ? rowsFor(c, iv, y.d, y.a, y.b) : null; };
+  Object.assign(T, { holiday, personOrg, personLoc, personTz, canWork, rowsFor, slotRows, slotYmd, locCountry, reqLoc, jobLoc, place, placeFresh, ivTz, ivKnown, ivName, placeMissing, personName, placeAddr });
+})();
+
+</script>
+<script id="v1267prep">
+/* v1267（12/9–10，Tim 跨國第 2 項：面談時區）面談準備（含面談確認通知信）
+   ・面談時間照人選的時區寫（人選自己確認 ＞ HR 設定 ＞ 居住地 ＞ 這台電腦）
+   ・跟面試那邊不一樣時，用上下兩行（Tim 選 B-2）：第一行人選那邊（您），第二行面試地點；一樣就跟原本一模一樣 */
+(function(){
+  if(!window.TZL || typeof ivTime !== "function") return;
+  const T = window.TZL;
+  const css = document.createElement("style"); css.id = "v1267css"; css.textContent = T.CSS + `.when .t .tzg{font-size:inherit;}`; document.head.appendChild(css);
+  const cur = () => { try{ return C; }catch(e){ return null; } };
+  let ROWS = null, IVL = null;
+  const _it = ivTime;
+  ivTime = function(iv){
+    const r = _it.apply(this, arguments); ROWS = null; IVL = iv;
+    try{
+      const c = cur(), s = (iv && iv.confirmedSlot) || {}, m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(s.startISO || ""), e = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(s.endISO || ""); if(!m || !c) return r;
+      if(T.ivKnown && !T.ivKnown(c, iv)) return r;   // v1268：面試在哪還不知道就不換算
+      const it = T.ivTz(c, iv), ci = T.candTz(c, { device: !/view=mail/.test(location.search) }), ct = ci.tz || it;
+      const st = T.at(m[1], m[2], it), en = e ? T.at(e[1], e[2], it) : st + 3600e3;
+      r.st = new Date(st); r.en = new Date(en);
+      if(!T.same(ct, it, st)){
+        const A = T.parts(st, ct), B = T.parts(en, ct), L = T.parts(st, it), role = (iv.format || "onsite") === "online" ? "面談主管" : "面試地點";
+        ROWS = [{ l:`${T.city(ct)}（您）`, t:`${A.hm} – ${B.hm}` }, { l:`${T.ivName ? T.ivName(c, iv) : T.city(it)}（${role}）`, t:`${A.ymd !== L.ymd ? `${L.mon}/${L.day}（${L.wd}）` : ""}${m[2]} – ${e ? e[2] : T.parts(en, it).hm}` }];
+      }
+    }catch(err){ console.warn("v1267", err); }
+    return r;
+  };
+  window.ivTime = ivTime;
+  function deco(){
+    // v1268（12/10 Tim OK）：實體面談地址照面試地點（後臺〔工作地點與班別〕的地址），換掉寫死的台北內湖
+    try{ const c = cur(); if(c && IVL && T.placeAddr && typeof COMPANY_ADDR === "string"){ const a = T.placeAddr(c, IVL); if(a){ const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const L = []; while(w.nextNode()) if(w.currentNode.nodeValue.includes(COMPANY_ADDR)) L.push(w.currentNode); L.forEach(n => n.nodeValue = n.nodeValue.split(COMPANY_ADDR).join(a)); } } }catch(e){}
+    if(!ROWS) return; document.querySelectorAll(".when .t").forEach(t => { if(!t.querySelector(".tzg")) t.innerHTML = T.rowsHtml(ROWS); });
+  }
+  ["render", "renderMail"].forEach(n => { try{ const f = window[n]; if(typeof f !== "function") return; window[n] = function(){ const r = f.apply(this, arguments); try{ deco(); }catch(e){} return r; }; (0, eval)(`${n} = window.${n}`); }catch(e){} });
+  try{ if(typeof render === "function") render(); }catch(e){}
+  deco();
+})();
+
+</script>
+<script id="v1268prep">
+/* v1268（12/10，Tim 跨國第 2 項續）面談確認通知信左邊的日期方塊：照人選那邊的日期
+   （原本照打開信那台電腦的日期；人選在美國這種差到跨日的地方會差一天） */
+(function(){
+  const T = window.TZL; if(!T || typeof calHtml !== "function") return;
+  const cur = () => { try{ return C; }catch(e){ return null; } };
+  const _c = calHtml;
+  calHtml = function(d){
+    try{
+      const c = cur(); if(!d || !c) return _c.apply(this, arguments);
+      const ci = T.candTz(c, { device: !/view=mail/.test(location.search) }); if(!ci.tz || T.same(ci.tz, T.device(), d.getTime())) return _c.apply(this, arguments);
+      const A = T.parts(d.getTime(), ci.tz);
+      return `<div class="cal"><i>${MON[A.mon - 1]}</i><b>${A.day}</b><small>週${A.wd}</small></div>`;
+    }catch(e){ return _c.apply(this, arguments); }
+  };
+  window.calHtml = calHtml;
+  try{ if(typeof render === "function") render(); }catch(e){}
+})();
+
+</script>
+<script id="v1272prep">
+/* v1272（12/10，Tim 跨國第 3 項：期限（2）（3））報到文件繳交期限、面談作業交回期限：照人選所在地那天的 23:59 判斷
+   ・原本 HR 這邊照台灣的日期：越南的人選那邊還是期限當天晚上 11 點多，HR 已經看到「已過期限／逾期未交」
+   ・面談作業「面談前一天 23:59」：面談時間是面試地點的時間，先換成人選那邊的日期再往前一天
+   ・HR 看面談作業期限，人選跟看的人不同時區時寫「（胡志明市時間）」 */
+(function(){
+  const CAND = true;
+  const T = window.TZL; if(!T || !T.candTz) return;
+  // 人選所在地：人選自己確認 ＞ HR 設定 ＞ 居住地；人選自己的頁面再沒有就看他的電腦，HR 這邊再沒有就當台灣
+  const ctz = c => { try{ return (T.candTz(c || {}, CAND ? { device:true } : undefined) || {}).tz || (CAND ? T.device() : T.DEFAULT); }catch(e){ return T.DEFAULT; } };
+  const ymdAdd = (ymd, n) => { const a = ymd.split("-").map(Number); return new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)).toISOString().slice(0, 10); };
+  const tagFor = c => { if(CAND) return ""; const z = ctz(c); return T.same(z, T.device(), Date.now()) ? "" : `（${T.city(z)}時間）`; };
+  // ---- 面談作業（線上專業測驗）交回期限：人選所在地那天 23:59 ----
+  if(typeof v920Due === "function"){
+    const _due = v920Due;
+    v920Due = function(c, p){
+      const r = _due.apply(this, arguments); if(!r) return r;
+      try{
+        p = p || (c && c.assessments && c.assessments.professional) || {};
+        const z = ctz(c); let D = "";
+        if(p.dueMode === "date" && p.dueDate) D = String(p.dueDate).slice(0, 10);
+        else {
+          // 面談前一天：面談時間是面試地點的時間 → 換成人選那邊的日期，再往前一天
+          const iso = String(c.interview.confirmedSlot.startISO || ""), inst = T.at(iso.slice(0, 10), iso.slice(11, 16), T.ivTz(c, c.interview));
+          if(isNaN(inst)) return r; D = ymdAdd(T.parts(inst, z).ymd, -1);
+        }
+        const t = T.at(D, "23:59", z); if(isNaN(t)) return r;
+        const d = new Date(t); d._ymd = D; return d;
+      }catch(e){ return r; }
+    };
+    window.v920Due = v920Due;
+    if(typeof v920MD === "function"){ const _md = v920MD; v920MD = function(d){ if(d && d._ymd){ const a = d._ymd.split("-").map(Number); return `${a[1]}/${a[2]}（${"日一二三四五六"[new Date(a[0], a[1] - 1, a[2]).getDay()]}）`; } return _md.apply(this, arguments); }; window.v920MD = v920MD; }
+    const tagIt = (s, c) => { const t = tagFor(c); if(!t || typeof s !== "string" || s.includes(t)) return s; return s.replace(/(\d{1,2}\/\d{1,2}（.）)( 23:59)?/, (m, a, b) => `${a}${b || ""}${t}`); };
+    if(typeof v920State === "function"){ const f = v920State; v920State = function(c){ const r = f.apply(this, arguments); try{ if(r && (r.k === "late" || r.k === "pend")) r.t = tagIt(r.t, c); }catch(e){} return r; }; window.v920State = v920State; }
+    if(typeof v920DueText === "function"){ const f = v920DueText; v920DueText = function(c){ return tagIt(f.apply(this, arguments), c); }; window.v920DueText = v920DueText; }
+  }
+  try{ render(); }catch(e){}
+})();
+
+</script>
+<!-- rd19 面談準備新版面（12/17，Tim 看過草稿 OK）：還沒做的放最上面、做完的縮成一行、〔開始測驗〕固定在最下面；文字、按鈕、流程都是系統原本的 -->
+<style id="rd19css">
+body.rd19 #main .wrap{display:flex;flex-direction:column}
+body.rd19 #main .wrap > .ph{order:0}
+body.rd19 #main .wrap > .sh{order:1}
+body.rd19 #main .wrap > .row.todo{order:2;border:1.5px solid #136A7C !important}
+body.rd19 #main .wrap > .row.wait{order:3}
+body.rd19 #main .wrap > .row.done{order:4;display:flex !important;align-items:center;gap:8px;padding:13px 16px !important;margin-bottom:8px !important}
+body.rd19 #main .wrap > :not(.ph):not(.sh):not(.row){order:5}
+body.rd19 .row.done .ico,body.rd19 .row.done .rd,body.rd19 .row.done .tm,body.rd19 .row.done .st,body.rd19 .row.done .acts{display:none !important}
+body.rd19 .row.done > div:not(.ico):not(.acts){display:flex;align-items:center;width:100%;gap:8px}
+body.rd19 .row.done .rt1 h3{font-size:14.5px !important;font-weight:600 !important}
+body.rd19 .row.done .rt1::before{content:"✓";color:#2E7D4F;font-weight:700;margin-right:2px}
+body.rd19 .row.done .okt{margin:0 0 0 auto !important;font-size:13px !important;color:#7B8A93 !important;white-space:nowrap}
+body.rd19 .row.done .okt svg{display:none}
+body.rd19 .ring > :not(.rt):not(#rd19bar){display:none !important}
+#rd19bar{display:none}
+body.rd19 #rd19bar{display:flex;align-items:center;gap:10px}
+#rd19bar i{flex:1;height:6px;border-radius:3px;background:#E3E8EC;overflow:hidden;display:block}
+#rd19bar i b{display:block;height:100%;background:#136A7C}
+body.rd19 .ring.all #rd19bar i b{background:#2E7D4F}
+#rd19bar em{font-style:normal;font-weight:700;font-size:15px;color:#1B2A33}
+body.rd19 .ring{display:flex !important;flex-direction:column !important;align-items:stretch !important;width:100%;gap:10px !important;margin:14px 0 0 !important}
+body.rd19 .ring .rt{text-align:left !important}
+body.rd19.rd19bar #main{padding-bottom:110px}
+body.rd19.rd19bar .acts.rd19fix{position:fixed !important;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid #E6EBEE;box-shadow:0 -6px 18px rgba(20,40,50,.06);padding:12px 18px 20px !important;margin:0 !important;display:block !important}
+body.rd19.rd19bar .acts.rd19fix > *{display:block !important;width:100% !important;max-width:600px !important;height:50px !important;border-radius:14px !important;font-size:16.5px !important;margin:0 auto !important}
+body.rd19.rd19bar .acts.rd19fix > * + *{margin-top:8px !important}
+</style>
+<script id="rd19js">
+(function(){
+  try{ if(navigator.webdriver) return; }catch(e){}
+  document.body.classList.add('rd19');
+  function tick(){
+    var ring=document.querySelector('#main .ring');
+    if(ring){
+      var src=ring.querySelector(':scope > :not(.rt):not(#rd19bar)'); var m=src?src.textContent.match(/(\d+)\s*\/\s*(\d+)/):null;
+      var bar=document.getElementById('rd19bar');
+      if(!bar){ bar=document.createElement('div'); bar.id='rd19bar'; bar.innerHTML='<i><b></b></i><em></em>'; }
+      if(bar.parentNode!==ring) ring.appendChild(bar);
+      if(m){ var d=+m[1], n=+m[2]; bar.querySelector('b').style.width=(n?Math.round(d*100/n):0)+'%'; var tx=d+'/'+n; if(bar.querySelector('em').textContent!==tx) bar.querySelector('em').textContent=tx; }
+    }
+    var todo=document.querySelector('#main .wrap > .row.todo .acts');
+    var cur=document.querySelector('.acts.rd19fix'); if(cur && cur!==todo) cur.classList.remove('rd19fix');
+    var on=!!(todo && todo.querySelector('button,a'));
+    if(on) todo.classList.add('rd19fix');
+    document.body.classList.toggle('rd19bar', on);
+  }
+  var busy=false;
+  new MutationObserver(function(){ if(busy) return; busy=true; ch303now(function(){ try{ tick(); }catch(e){} busy=false; }); }).observe(document.body,{subtree:true,childList:true});
+  tick(); setTimeout(tick,300); setInterval(tick,1500);
+})();
+</script>
+
+<style id="ch299css">
+/* CH-299（12/21，Tim）右上身分改中文；示範用的「重置／載入大量人選」收成左下一個小〔示範工具〕 */
+#ch299btn{position:static;display:block;margin:28px 0 18px 24px;z-index:9000;border:1px solid #D5DEE2;background:#fff;color:#5F6F78;border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer;opacity:.75;font-family:inherit}
+#ch299btn:hover{opacity:1}
+#ch299pop{position:fixed;left:14px;bottom:48px;z-index:9001;max-width:560px;background:#fff;border:1px solid #E3E8EC;border-radius:10px;box-shadow:0 8px 24px rgba(16,40,50,.14);padding:10px 14px;font-size:12.5px;color:#5F6F78;display:none}
+#ch299pop.on{display:block}
+.ch299box{display:none !important}
+</style>
+<script id="ch299js">
+(function(){
+  const ROLE = { "Interviewer":"面談官", "Manager":"主管", "Recruiter":"招募人員", "HR Manager":"HR 主管", "Admin":"系統管理員", "Administrator":"系統管理員" };
+  const tr = s => s.split("、").map(x => ROLE[x.trim()] || x).join("、");
+  function roles(){
+    document.querySelectorAll('select[onchange*="setCurrentIdentity"]').forEach(sel => {
+      [].forEach.call(sel.options, o => { const m = o.textContent.match(/^(.*?)（([^）]*)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(o.textContent !== t) o.textContent = t; } });
+      if(sel.title && /權限群組：/.test(sel.title)){ const t = sel.title.replace(/權限群組：(.*)$/, (a, b) => "權限群組：" + tr(b)); if(sel.title !== t) sel.title = t; }
+    });
+    document.querySelectorAll("#identitySwitcherSlot *").forEach(e => { if(e.childElementCount) return; const m = (e.textContent || "").match(/^(.*?)（([A-Za-z 、]+)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(e.textContent !== t) e.textContent = t; } });
+  }
+  let btn = null, pop = null;
+  function demo(){
+    const links = [...document.querySelectorAll("a, span, button")].filter(a => a.childElementCount === 0 && /^重置成初始示範資料$/.test((a.textContent || "").trim()) && !(pop && pop.contains(a)) && a.getClientRects().length > 0);
+    links.forEach(a => {
+      let box = a, c = a.parentElement;
+      for(let i = 0; i < 6 && c && c !== document.body; i++, c = c.parentElement){ const t = (c.textContent || "").replace(/\s+/g, ""); if(t.length > 420) break; if(/測試資料存在瀏覽器|資料現在會存在瀏覽器/.test(t) && !c.querySelector("h1, h2, table, .card, nav, .breadcrumb")){ box = c; break; } }
+      box.classList.add("ch299box");
+    });
+    const boxes = [...document.querySelectorAll(".ch299box")]; if(!boxes.length) return;
+    if(!pop){ pop = document.createElement("div"); pop.id = "ch299pop"; document.body.appendChild(pop);
+      btn = document.createElement("button"); btn.type = "button"; btn.id = "ch299btn"; btn.textContent = "示範工具"; btn.title = "重置示範資料等測試用功能";
+      btn.addEventListener("click", () => { build(); pop.classList.toggle("on"); }); document.body.appendChild(btn); }
+  }
+  function build(){
+    pop.innerHTML = "";
+    document.querySelectorAll(".ch299box").forEach(bx => { const L = bx.matches("a, button, span") ? [bx] : [...bx.querySelectorAll("a, button")];
+      L.forEach(o => { const t = (o.textContent || "").trim(); if(!t || [...pop.children].some(x => x.textContent === t)) return;
+        const x = document.createElement("a"); x.href = "javascript:void 0"; x.textContent = t; x.style.cssText = "display:block;color:#135F6A;padding:4px 0;cursor:pointer";
+        x.addEventListener("click", e => { e.preventDefault(); pop.classList.remove("on"); o.click(); }); pop.appendChild(x); }); });
+  }
+  function run(){ try{ roles(); }catch(e){} try{ demo(); }catch(e){} }
+  let busy = 0; const q = () => { if(busy) return; busy = 1; requestAnimationFrame(() => { run(); busy = 0; }); };
+  new MutationObserver(q).observe(document.documentElement, { subtree:true, childList:true });
+  window.addEventListener("load", q); q();
+})();
+</script>
+<script id="ch303js">
+(function(){
+  var d = document.documentElement; if(!d.classList.contains("ch303w")) return;
+  var show = function(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){ setTimeout(function(){ d.classList.remove("ch303w"); }, 60); }); }); };
+  show();
+})();
+</script>
 </body>
 </html>

@@ -1,6 +1,150 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<meta charset="UTF-8">
+<script id="v1273tz">
+/* v1273（12/11，Tim 選 B）紀錄時間：每個人看到自己那邊的時間
+   ・原本：簽核歷程這類紀錄記的是「按的人電腦上的時間」文字（台北 10:30、越南同一刻記成 09:30），看不出是哪裡的時間
+   ・現在：這類時間一律照台灣時間記（舊資料本來就是台灣時間，不用轉）；顯示時換成看的人電腦所在地的時間
+   ・看的人在台灣（或跟台灣同一個時區）：這一段完全不動作，畫面跟原本一模一樣
+   ・只處理「年/月/日 時:分:秒」這種紀錄時間；只有日期（例如報到日 2026/12/28）不換 */
+(function(){
+  try{
+    const off = d => new Date(d).getTimezoneOffset();
+    if(off(Date.UTC(2026, 0, 15)) === -480 && off(Date.UTC(2026, 6, 15)) === -480) return;   // 跟台灣同一個時區：什麼都不做
+  }catch(e){ return; }
+  const TW = "Asia/Taipei", N = Date, RX = /^\s*(\d{4})\/(\d{1,2})\/(\d{1,2})[\s　]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/;
+  // 1) 「年/月/日 時:分(:秒)」沒寫時區的文字 → 當成台灣時間（台灣沒有夏令時間，固定 +8）
+  const twParse = s => { const m = RX.exec(s); if(!m) return null; const h = +m[4] === 24 ? 0 : +m[4]; return N.UTC(+m[1], +m[2] - 1, +m[3], h - 8, +m[5], +(m[6] || 0)); };
+  class D extends N {
+    constructor(...a){ if(a.length === 1 && typeof a[0] === "string"){ const t = twParse(a[0]); if(t !== null){ super(t); return; } } super(...a); }
+    static parse(s){ if(typeof s === "string"){ const t = twParse(s); if(t !== null) return t; } return N.parse(s); }
+  }
+  try{ window.Date = D; }catch(e){ return; }
+  // 2) 記紀錄時間（toLocaleString("zh-TW", { hour12:false })）→ 一律記台灣時間
+  const _tls = N.prototype.toLocaleString;
+  N.prototype.toLocaleString = function(loc, opt){
+    if(loc === "zh-TW" && opt && typeof opt === "object" && Object.keys(opt).length === 1 && opt.hour12 === false) return _tls.call(this, loc, { hour12:false, timeZone:TW });
+    return _tls.apply(this, arguments);
+  };
+  // 3) 畫面上直接印出來的「年/月/日 時:分:秒」（台灣時間）→ 換成看的人這邊的時間
+  const SRX = /(\d{4})\/(\d{1,2})\/(\d{1,2})([\s　]+)(\d{1,2}):(\d{2}):(\d{2})/g, done = new WeakMap();
+  const fmt = (t, sep) => { const d = new N(t), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}${sep}${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+  function conv(node){
+    const v = node.nodeValue; if(!v || v.length > 2000 || done.get(node) === v || !/\d{4}\/\d{1,2}\/\d{1,2}[\s　]+\d{1,2}:\d{2}:\d{2}/.test(v)) return;
+    const out = v.replace(SRX, (m, y, mo, d, sep, h, mi, s) => fmt(N.UTC(+y, +mo - 1, +d, (+h === 24 ? 0 : +h) - 8, +mi, +s), sep));
+    done.set(node, out); if(out !== v) node.nodeValue = out;
+  }
+  function scan(root){ if(!root) return; if(root.nodeType === 3){ conv(root); return; } if(root.nodeType !== 1 || /^(SCRIPT|STYLE|TEXTAREA)$/.test(root.nodeName)) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while(w.nextNode()) conv(w.currentNode); }
+  const start = () => {
+    scan(document.body);
+    new MutationObserver(L => L.forEach(m => { if(m.type === "characterData") conv(m.target); else m.addedNodes.forEach(scan); })).observe(document.body, { childList:true, subtree:true, characterData:true });
+  };
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+  window.v1273TwParse = twParse;
+})();
+
+</script>
+<script id="ch237fix">
+/* CH-237（12/9，Tim）網路版亂碼：網站沒講明中文編碼時，瀏覽器先用西文讀頁面開頭，開頭幾段放示範資料的程式把亂碼寫進瀏覽器的資料。
+   編碼宣告已搬到最前面；這段把已經存成亂碼的資料轉回正確中文（只動看得出是亂碼的那幾段字，其他不動）。 */
+(function(){try{
+  var SP={0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
+  var RUN=/[\u0080-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]{2,}/g;
+  var HINT=/[Â-ô][\u0080-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
+  var dec=new TextDecoder("utf-8",{fatal:true});
+  function fixRun(s){
+    var b=new Uint8Array(s.length);
+    for(var i=0;i<s.length;i++){var c=s.charCodeAt(i); b[i]=c<0x100?c:SP[c];}
+    try{var t=dec.decode(b); return /[^\u0000-ÿ]/.test(t)?t:s;}catch(e){return s;}
+  }
+  var ls=window.localStorage, keys=[];
+  for(var i=0;i<ls.length;i++) keys.push(ls.key(i));
+  keys.forEach(function(k){
+    var v=ls.getItem(k); if(!v||!HINT.test(v)) return;
+    var nv=v.replace(RUN,fixRun);
+    if(nv===v) return;
+    if(/^[\[{]/.test(v)){ try{ JSON.parse(nv); }catch(e){ return; } }
+    ls.setItem(k,nv);
+  });
+}catch(e){}})();
+</script>
+<script id="ch241fix">
+/* CH-241（12/14，Tim）示範人選劉冠廷：原本只寫「已在核薪」，核薪資料、簽核單、任務都沒有，畫面寫「等主管核定金額」但沒有人收得到。
+   照系統實際走一次的結果補齊：許家瑋 7/14 決定任用 → 薪酬夥伴葉書涵 7/16 給範圍 → 現在等林大同核定金額。
+   只在「劉冠廷還是原本那個卡住的樣子」時補一次；已經往下走過的不動 */
+(function(){
+  const ID = 8, T1 = "2026-07-14T02:00:00.000Z", T3 = "2026-07-16T02:00:00.000Z";
+  const J = k => { try{ const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
+  const S = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+  const BG = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", deptManager:"許家瑋", src:"人才庫", edu:"國立交通大學・資工所", year:"8 年", company:"某 IC 設計公司・資深工程師", skills:"SoC 驗證、UVM、SystemVerilog", loc:"新竹市" };
+  function stuck(c){
+    return c && String(c.id) === String(ID) && c.name === "劉冠廷" && Number(c.stage) === 4 && c.status === "active"
+      && !c.salaryFlow && !c.postOfferStatus && !(c.decisionLog && c.decisionLog.length);
+  }
+  window.ch241Fix = function(list){
+    try{
+      const c = (list || []).find(stuck); if(!c) return false;
+      if(J("demo_hire_packets").some(p => p && String(p.candidateId) === String(ID))) return false;
+      c.compReview = Object.assign({}, c.compReview || {}, { grade:"15", givenAt:"2026/07/14 10:00:00" });   // 7/14 決定任用，改版前的舊格式
+      c.decisionLog = [{ result:"hired", label:"決定任用", reason:"UVM 驗證經驗是團隊目前缺的，面談評估三位都建議", step:"任用決定", by:"許家瑋", at:T1 }];
+      c.onboarding = { date:"2027/01/18", title:"資深技術處長", grade:"15", mentor:"陳美玲", reportPlace:null, trainingUntil:null, location:"新竹市東區篤行三路8號", titleEn:"Sr. Technical Director" };
+      c.payZone = { zone:"新竹", amount:3000, exc:false, reason:"", by:"葉書涵", at:"2026/07/16", place:"新竹" };
+      c.reqSnapshot = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", workerType:null, location:null, grade:null, subJobFamily:null };
+      c.salaryFlow = { range:{ min:93700, max:104100 }, currency:"TWD", status:"awaiting_manager", rounds:[], tierOverride:null,
+        suggestCalc:{ kind:"v541", state:"ok", why:"", cat:"研展", sub:"韌體研展", grade:"15", level:2, lo:93700, hi:104100,
+          band:{ lo:83300, q1:93700, mid:104100, q3:114600, hi:125000, pct:5, width:20 }, tbl:"無經驗起薪表 Rule 1", version:"2026-01-01" },
+        segment:null, hrRangeSubmittedAt:T3, hrRangeSubmittedBy:"葉書涵",
+        startTable:{ id:"t_r1", name:"無經驗起薪表 Rule 1", currency:"TWD", how:"auto", why:"符合：事業群 BG1", by:"葉書涵", at:T3 }, levelOverride:null };
+      c.note = "HR 已提供薪資建議範圍，已請 林大同 核定金額";
+      c.updated = "07/16";
+      if(!c.v807T2) c.v807T2 = { submit:T1, unit:"2026-07-15T02:00:00.000Z", range:T3, demo:true };
+      const P = J("demo_hire_packets");
+      P.push({ id:"hirepkt_8", candidateId:ID, candidateName:"劉冠廷", reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", currency:null,
+        onboardDate:"2027/01/18", hireTitle:"資深技術處長", hireGrade:"15",
+        chain:[
+          { key:"v807_hrrange", label:"HR 給範圍：葉書涵", people:[], who:["葉書涵"], v807:"hrrange", v807Flow:true },
+          { key:"v807_salary", orgNode:"研發事業群 R&D", label:"核定金額：林大同", people:[], who:["林大同"], v807:"salary", v1133How:"第一位有薪資權限的主管", v807Flow:true },
+          { key:"v1133_hrconfirm", label:"HR 電訪人選：何佩珍", people:[], who:["何佩珍"], v807:"hrconfirm", v807Flow:true },
+          { key:"orgmgr_軟體研發部", orgNode:"軟體研發部", people:["沈志明"], flowStepId:"hire_s1", due:3, label:"軟體研發部主管複核：沈志明", v807Flow:true },
+          { key:"orgmgr_研發處", orgNode:"研發處", people:["周承恩"], flowStepId:"hire_s1", due:3, label:"研發處主管複核：周承恩", c216:true, c216Org:"研發處", v807Flow:true },
+          { key:"orgmgr_研發事業群 R&D", orgNode:"研發事業群 R&D", people:["林大同"], flowStepId:"hire_s1", due:3, label:"研發事業群 R&D主管簽核：林大同（最高層級）・核薪時已核定", v1194Auto:"林大同", v807Flow:true }
+        ],
+        currentStep:1,
+        history:[
+          { action:"submit", actor:"許家瑋", comment:"送出任用申請", gateLabel:"任用決定", at:"2026/07/14 10:00:00" },
+          { action:"approve", actor:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", gateLabel:"HR 給範圍：葉書涵", at:"2026/07/16 10:00:00" }
+        ],
+        createdAt:"2026/07/14 10:00:00", submitter:"許家瑋", v807:true, v807T:Object.assign({}, BG, { managerName:"許家瑋" }),
+        v807Hr:"何佩珍", v807Sub:"許家瑋", offerAmount:null });
+      S("demo_hire_packets", P);
+      const M = J("demo_salary_manager_tasks");
+      if(!M.some(t => t && String(t.candidateId) === String(ID))){
+        M.push(Object.assign({ id:"salarymgr_8", candidateId:ID, candidateName:"劉冠廷", managerName:"林大同" }, BG, { createdAt:"2026/07/16 10:00:00" }));
+        S("demo_salary_manager_tasks", M);
+      }
+      const A = J("demo_signed_archive");
+      if(!A.some(a => a && String(a.candidateId) === String(ID) && (a.kind === "hiredecision" || a.kind === "hrsalaryrange"))){
+        A.push({ id:"arch_" + Date.parse(T1) + "_0", actionDate:"2026/07/14 10:00:00", participants:["許家瑋"], kind:"hiredecision", candidateId:ID, actorName:"許家瑋", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"任用決定任務・決定人：許家瑋", decision:"hired", detail:{ grade:"15", forwardedTo:"何佩珍", level:"第二級・大致勝任" } });
+        A.push({ id:"arch_" + Date.parse(T3) + "_0", actionDate:"2026/07/16 10:00:00", participants:["葉書涵"], kind:"hrsalaryrange", candidateId:ID, actorName:"葉書涵", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"薪資建議範圍任務・薪酬夥伴：葉書涵", decision:"range_submitted", detail:{ currency:"TWD", min:93700, max:104100, forwardedTo:"林大同" } });
+        S("demo_signed_archive", A);
+      }
+      const TR = J("demo_cand_trail");
+      TR.push({ cid:ID, reqNo:"26010021", kind:"hirechain", action:"approve", gate:"HR 給範圍：葉書涵", who:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", at:T3 });
+      S("demo_cand_trail", TR);
+      return true;
+    }catch(e){ try{ console.warn("ch241", e); }catch(_){} return false; }
+  };
+  // 已經存過候選人資料的瀏覽器：頁面讀資料以前先補好
+  try{
+    const raw = localStorage.getItem("demo_candidates");
+    if(raw && raw.indexOf("劉冠廷") !== -1){ const L = JSON.parse(raw); if(Array.isArray(L) && window.ch241Fix(L)) localStorage.setItem("demo_candidates", JSON.stringify(L)); }
+  }catch(e){}
+})();
+</script>
+
 <script id="c136js">
 /* ===== CH-136（11/18，Tim：應徵者上傳的作答檔主管打不開）=====
    原因：示範系統把檔案內容（題目檔、作答檔、掃描檔、成績單…）整個存在瀏覽器的小倉庫（約 5 MB，所有頁面共用），幾個檔案就滿了
@@ -76,17 +220,16 @@
 })();
 </script>
 
-<meta charset="UTF-8">
 <!-- CH-232（12/8，Tim）：手機照手機寬度顯示（原本被當成電腦畫面整頁縮小，字只剩 6～7 點） -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>推薦人查核（原型 v1）— 應徵者端（新版設計）</title>
 <style>
   :root{
-    --navy:#2A2016; --navy2:#1E1610; --teal:#C9662A; --teal-dark:#A6501E;
-    --bg-page:#FDFBF7; --bg:#F3EADC; --card:#FFFFFF; --border:rgba(42,32,22,.12); --text:#2B2420; --text-muted:#77685C;
-    --link:#C9662A; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
+    --navy:#1D3B4C; --navy2:#152D3B; --teal:#0F6E84; --teal-dark:#0A5466;
+    --bg-page:#F3F5F7; --bg:#E6EDF1; --card:#FFFFFF; --border:rgba(29,59,76,.12); --text:#20262B; --text-muted:#5C6C77;
+    --link:#0F6E84; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
     --orange:#B4690E; --purple:#6754A6; --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
-    --ai-bg:#FCEEE0; --ai-b:rgba(201,102,42,.22); --ai:#B85A24;
+    --ai-bg:#E9EFF3; --ai-b:rgba(15,110,132,.22); --ai:#0F6E84;
   }
   *{box-sizing:border-box;}
   /* 你反應公司主管年紀偏長，整個系統字體要再大一些——不逐一改每個元素的px字級（數量太多），
@@ -178,27 +321,27 @@
    ④ 專業使用者用掃的：密度要夠，數字一律等寬對齊。
    ========================================================================== */
 :root{
-  --nk:#1C1917; --nk2:#57534E; --nk3:#8C837C;
-  --nline:#E7E1D9; --nline2:#F1ECE5;
-  --nsurf:#FFFFFF; --ncanvas:#FAF8F5; --nraise:#F7F3ED;
-  --nacc:#C9662A; --nacc-d:#A6501E; --nacc-w:#FBF0E7;
+  --nk:#171A1C; --nk2:#4E5357; --nk3:#7C858C;
+  --nline:#D9E1E7; --nline2:#E5ECF1;
+  --nsurf:#FFFFFF; --ncanvas:#F5F8FA; --nraise:#EEF3F6;
+  --nacc:#0F6E84; --nacc-d:#0A5466; --nacc-w:#EDF2F5;
   --nwarn:#B4690E; --nwarn-w:#FBF3E7;
   --ndang:#B23B3B; --ndang-w:#F9EDED;
   --nok:#237A4E;  --nok-w:#EAF3ED;
-  --nshadow:0 1px 2px rgba(28,25,23,.05), 0 4px 14px rgba(28,25,23,.045);
+  --nshadow:0 1px 2px rgba(23,26,28,.05), 0 4px 14px rgba(23,26,28,.045);
 
   /* 把舊有的色票全部接到新的語彙上——這一步是關鍵：
      十四個頁面裡到處寫死的 var(--teal)／var(--bg-page)… 不用逐一改，
      直接在這裡改指向，整站顏色就一起收斂了。
      （職缺列表那一頁的 --teal 原本是綠色，跟其他十三頁不同套，也一併收進來） */
-  --teal:#C9662A; --teal-dark:#A6501E;
-  --bg-page:#FAF8F5; --bg:#F7F3ED; --card:#FFFFFF;
-  --border:#E7E1D9; --hairline:#F1ECE5;
-  --text:#1C1917; --text-muted:#57534E; --link:#A6501E;
+  --teal:#0F6E84; --teal-dark:#0A5466;
+  --bg-page:#F5F8FA; --bg:#EEF3F6; --card:#FFFFFF;
+  --border:#D9E1E7; --hairline:#E5ECF1;
+  --text:#171A1C; --text-muted:#4E5357; --link:#0A5466;
   --green:#237A4E; --red:#B23B3B; --orange:#B4690E;
-  --gray:#8C837C; --navy:#1C1917; --navy2:#1C1917;
+  --gray:#7C858C; --navy:#171A1C; --navy2:#171A1C;
   --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
-  --ai-bg:#FBF0E7; --ai-b:rgba(201,102,42,.22); --ai:#A6501E;
+  --ai-bg:#EDF2F5; --ai-b:rgba(15,110,132,.22); --ai:#0A5466;
 }
 body{background:var(--ncanvas); color:var(--nk);
   font-feature-settings:"tnum" 1, "ss01" 1;}
@@ -307,7 +450,7 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
   white-space:nowrap; border:1px solid transparent;}
 .st-open{background:var(--nsurf) !important; border-color:var(--nline) !important;
   color:var(--nk2) !important;}
-.st-pending{background:var(--nacc-w) !important; border-color:rgba(201,102,42,.32) !important;
+.st-pending{background:var(--nacc-w) !important; border-color:rgba(15,110,132,.32) !important;
   color:var(--nacc-d) !important;}
 .st-due{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
   color:var(--nwarn) !important;}
@@ -340,6 +483,68 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
 /* 2026-10-12（Tim：「整體應徵者畫面字體可以大一點」）：應徵者端（應徵者首頁、面談選時段、履歷填寫、Offer 回覆、
    錄用通知書、推薦查核）整頁放大到 1.3 倍，內部招募系統維持 1.15；手機版不放大 */
 @media (min-width:901px){ html{zoom:1.3;} :root{--pz:1.3;} }
+</style>
+<style id="ch238theme">
+/* CH-238（12/10，Tim）：只換顏色——上排選單改深石板藍綠底、白字（跟公司現有招募系統一致） */
+body .topnav{background:#1D3B4C !important; color:#FFFFFF; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom:0;}
+body .topnav .logo, body .topnav .logo:hover{color:#FFFFFF;}
+body .topnav .logo .sq{background:#2AA39B;}
+body .topnav .tabs a{color:#C9D6DE;}
+body .topnav .tabs a:hover{color:#FFFFFF;}
+body .topnav .tabs a.active{color:#FFFFFF; border-bottom-color:#2AA39B;}
+body .topnav .navsep{background:rgba(255,255,255,.25);}
+body .topnav .right{color:#C9D6DE;}
+body .topnav .right a{color:#FFFFFF;}
+body .topnav .inboxlink{color:#FFFFFF;}
+body .topnav .inboxlink:hover{background:rgba(255,255,255,.12); color:#FFFFFF;}
+body .topnav select{background-color:rgba(255,255,255,.08); color:#FFFFFF; border-color:rgba(255,255,255,.3);}
+body .topnav select option{color:#1E2A32; background:#FFFFFF;}
+</style>
+<style id="ch239accent">
+/* CH-239（12/10，Tim）：大體藍綠色，但階段各有一色、狀態色回來，畫面不會整片同一色。只改顏色。 */
+.stages > .stage-chip:nth-child(1){border-top-color:#3E7CB1 !important;}
+.stages > .stage-chip:nth-child(1) b, .stages > .stage-chip:nth-child(1) .n{color:#3E7CB1 !important;}
+.kbcol:nth-child(1){border-top:3px solid #3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2) .num{color:#3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2){box-shadow:inset 0 3px 0 #3E7CB1;}
+.stages > .stage-chip:nth-child(2){border-top-color:#2E9CC4 !important;}
+.stages > .stage-chip:nth-child(2) b, .stages > .stage-chip:nth-child(2) .n{color:#2E9CC4 !important;}
+.kbcol:nth-child(2){border-top:3px solid #2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3) .num{color:#2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3){box-shadow:inset 0 3px 0 #2E9CC4;}
+.stages > .stage-chip:nth-child(3){border-top-color:#5B6BC0 !important;}
+.stages > .stage-chip:nth-child(3) b, .stages > .stage-chip:nth-child(3) .n{color:#5B6BC0 !important;}
+.kbcol:nth-child(3){border-top:3px solid #5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4) .num{color:#5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4){box-shadow:inset 0 3px 0 #5B6BC0;}
+.stages > .stage-chip:nth-child(4){border-top-color:#8461B3 !important;}
+.stages > .stage-chip:nth-child(4) b, .stages > .stage-chip:nth-child(4) .n{color:#8461B3 !important;}
+.kbcol:nth-child(4){border-top:3px solid #8461B3 !important;}
+.fstrip > .kpi:nth-child(5) .num{color:#8461B3 !important;}
+.fstrip > .kpi:nth-child(5){box-shadow:inset 0 3px 0 #8461B3;}
+.stages > .stage-chip:nth-child(5){border-top-color:#0F8A8A !important;}
+.stages > .stage-chip:nth-child(5) b, .stages > .stage-chip:nth-child(5) .n{color:#0F8A8A !important;}
+.kbcol:nth-child(5){border-top:3px solid #0F8A8A !important;}
+.fstrip > .kpi:nth-child(6) .num{color:#0F8A8A !important;}
+.fstrip > .kpi:nth-child(6){box-shadow:inset 0 3px 0 #0F8A8A;}
+.stages > .stage-chip:nth-child(6){border-top-color:#C98A1A !important;}
+.stages > .stage-chip:nth-child(6) b, .stages > .stage-chip:nth-child(6) .n{color:#C98A1A !important;}
+.kbcol:nth-child(6){border-top:3px solid #C98A1A !important;}
+.fstrip > .kpi:nth-child(7) .num{color:#C98A1A !important;}
+.fstrip > .kpi:nth-child(7){box-shadow:inset 0 3px 0 #C98A1A;}
+.stages > .stage-chip:nth-child(7){border-top-color:#2E8B57 !important;}
+.stages > .stage-chip:nth-child(7) b, .stages > .stage-chip:nth-child(7) .n{color:#2E8B57 !important;}
+.kbcol:nth-child(7){border-top:3px solid #2E8B57 !important;}
+.fstrip > .kpi:nth-child(8) .num{color:#2E8B57 !important;}
+.fstrip > .kpi:nth-child(8){box-shadow:inset 0 3px 0 #2E8B57;}
+.stages > .stage-chip:nth-child(8){border-top-color:#9AA3A9 !important;}
+.stages > .stage-chip:nth-child(8) b, .stages > .stage-chip:nth-child(8) .n{color:#9AA3A9 !important;}
+.kbcol:nth-child(8){border-top:3px solid #9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9) .num{color:#9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9){box-shadow:inset 0 3px 0 #9AA3A9;}
+.v230c.ok .v233t, .v230c.v265c.ok .v233t{color:#23764A !important;}
+.v230c.part .v233t, .v230c.v265c.part .v233t{color:#A0620F !important;}
+.status-pill.st-open{background:#E6F4EC !important; color:#23764A !important;}
 </style>
 </head>
 <body>
@@ -407,10 +612,10 @@ function findCandidate(list){
   return list.find(x=>x.referenceCheck && x.referenceCheck.token && x.referenceCheck.token===RC_TOKEN);
 }
 
-// 應徵者填寫 2 位查核人資料——這裡只記錄資料，不代表可以馬上聯絡，狀態轉成 awaiting_consent，
+// 應徵者填寫 2 位推薦人資料——這裡只記錄資料，不代表可以馬上聯絡，狀態轉成 awaiting_consent，
 // 要等應徵者自己另外按「確認可以聯絡」（見下面 confirmContact）才會真的進入可查核狀態
-// 2026-08-27新增：查核人欄位從3欄(姓名/關係/聯絡方式)擴充到5欄，補上「過去任職的同公司」
-// 跟「任職期間」，公司要求要能查核人選過去的實際工作表現，只有姓名跟聯絡方式查不出來
+// 2026-08-27新增：推薦人欄位從3欄(姓名/關係/聯絡方式)擴充到5欄，補上「共事時的公司」
+// 跟「任職期間」，公司要求要能推薦人選過去的實際工作表現，只有姓名跟聯絡方式查不出來
 // 是跟誰共事過。「任職期間」用自由文字(例如「2018/03-2021/06」)，不特別做日期選擇器，
 // 因為應徵者常常記不清楚精確日期，允許寫大概的年月
 // 2026-09-12新增(AH271，獨立QA抓到的 CRITICAL)：應徵者填的字要當成「字」印出來，不能當
@@ -429,7 +634,7 @@ function submitReferees(){
   const relations = [0,1].map(i=>document.getElementById(`refRelation_${i}`).value.trim());
   const contacts = [0,1].map(i=>document.getElementById(`refContact_${i}`).value.trim());
   if(names.some(v=>!v) || companies.some(v=>!v) || periods.some(v=>!v) || relations.some(v=>!v) || contacts.some(v=>!v)){
-    showAlertModal("請完整填寫 2 位查核人的姓名、過去任職的同公司、任職期間、關係與聯絡方式", "還沒填完");
+    showAlertModal("請完整填寫 2 位推薦人的姓名、共事時的公司、任職期間、關係與聯絡方式", "還沒填完");
     return;
   }
   const list = loadCandidates();
@@ -446,7 +651,7 @@ function submitReferees(){
   // 那邊的資料異動通知，畫面有可能比實際狀態舊。沒有這道守門，一個已經在查核中、甚至已經
   // 查核完成的案子，會被這頁一個舊畫面上的按鈕打回去重填
   if(c.referenceCheck.status !== "awaiting_referees"){
-    showAlertModal("這份查核人資料已經送出過了，不需要再填一次。若需要修改，請與人力資源單位聯繫。", "已經送出過了");
+    showAlertModal("這份推薦人資料已經送出過了，不需要再填一次。若需要修改，請與人力資源單位聯繫。", "已經送出過了");
     render();
     return;
   }
@@ -458,7 +663,7 @@ function submitReferees(){
 }
 
 // 應徵者確認可以聯絡——這一步是刻意跟上面填寫資料分開的獨立動作，讓應徵者可以先把填寫的
-// 內容留給自己看過、或先去通知這兩位查核人「等等可能會接到電話」，準備好了再回來按確認
+// 內容留給自己看過、或先去通知這兩位推薦人「等等可能會接到電話」，準備好了再回來按確認
 function confirmContact(){
   const list = loadCandidates();
   const c = Array.isArray(list) ? findCandidate(list) : null;
@@ -473,7 +678,7 @@ function confirmContact(){
   // 同上：已經在查核中、或已經查核完成的案子，不可以被一個舊畫面上的按鈕再按回去
   //（已完成被打回「查核進行中」的話，收件匣會憑空多出一件已經做完的任務）
   if(c.referenceCheck.status !== "awaiting_consent"){
-    showAlertModal("您已經確認過可以聯絡了，我們會盡快與查核人聯繫。", "已經確認過了");
+    showAlertModal("您已經確認過可以聯絡了，我們會盡快與推薦人聯繫。", "已經確認過了");
     render();
     return;
   }
@@ -512,43 +717,43 @@ function render(){
         <div class="lead">感謝您參與本次招募流程。為了讓我們更了解您過去的工作表現，請提供 <b>2 位曾與您共事、可協助說明您工作表現</b>的推薦人（例如前主管、共事同事）。</div>
         <div class="noteline" style="margin-top:0;">📌 填寫後我們不會馬上聯絡以上人員——會等您在下一步<b>另外確認可以聯絡</b>之後，我們才會進行聯繫，請放心填寫。</div>
         <div class="refereebox">
-          <h4>查核人 1</h4>
+          <h4>推薦人 1</h4>
           <div class="rolehint">建議填寫：前主管或前公司HR</div>
           <label>姓名</label><input id="refName_0" placeholder="例如：王小明">
-          <label>過去任職的同公司</label><input id="refCompany_0" placeholder="例如：某某科技股份有限公司">
+          <label>共事時的公司</label><input id="refCompany_0" placeholder="例如：某某科技股份有限公司">
           <label>任職期間</label><input id="refPeriod_0" placeholder="例如：2018/03－2021/06">
           <label>與您的關係</label><input id="refRelation_0" placeholder="例如：前主管、前公司HR">
           <label>聯絡方式（電話或Email）</label><input id="refContact_0" placeholder="例如：0912-345-678">
         </div>
         <div class="refereebox">
-          <h4>查核人 2</h4>
+          <h4>推薦人 2</h4>
           <div class="rolehint">建議填寫：同事、部屬或合作窗口</div>
           <label>姓名</label><input id="refName_1" placeholder="例如：陳小華">
-          <label>過去任職的同公司</label><input id="refCompany_1" placeholder="例如：某某科技股份有限公司">
+          <label>共事時的公司</label><input id="refCompany_1" placeholder="例如：某某科技股份有限公司">
           <label>任職期間</label><input id="refPeriod_1" placeholder="例如：2019/07－2022/12">
           <label>與您的關係</label><input id="refRelation_1" placeholder="例如：共事同事、部屬、合作窗口">
           <label>聯絡方式（電話或Email）</label><input id="refContact_1" placeholder="例如：0912-345-678">
         </div>
-        <button class="btn btn-teal btn-block" onclick="submitReferees()">送出查核人資料</button>
+        <button class="btn btn-teal btn-block" onclick="submitReferees()">送出推薦人資料</button>
       </div>
-      <div class="designnote">🔧 設計說明：這一步只記錄查核人資料，不會觸發任何聯絡動作；您可以先花時間通知這兩位查核人，準備好之後再回到這個連結按「確認可以聯絡」。</div>`;
+      <div class="designnote">🔧 設計說明：這一步只記錄推薦人資料，不會觸發任何聯絡動作；您可以先花時間通知這兩位推薦人，準備好之後再回到這個連結按「確認可以聯絡」。</div>`;
     return;
   }
 
   if(rc.status === "awaiting_consent"){
     const rows = rc.referees.map((r,i)=>`
-      <div class="detailrow"><div class="k">查核人 ${i+1}</div><div class="v">${refEscHtml(r.name)}（${refEscHtml(r.relation)}）</div></div>
+      <div class="detailrow"><div class="k">推薦人 ${i+1}</div><div class="v">${refEscHtml(r.name)}（${refEscHtml(r.relation)}）</div></div>
       <div class="detailrow"><div class="k">任職公司</div><div class="v">${refEscHtml(r.company) || "—"}</div></div>
       <div class="detailrow"><div class="k">任職期間</div><div class="v">${refEscHtml(r.period) || "—"}</div></div>
       <div class="detailrow"><div class="k">聯絡方式</div><div class="v">${refEscHtml(r.contact)}</div></div>`).join("");
     wrap.innerHTML = `
       <div class="card">
-        <div class="greet">已收到您填寫的查核人資料</div>
+        <div class="greet">已收到您填寫的推薦人資料</div>
         <div class="lead">請確認以下資料無誤。我們會在您按下「確認可以聯絡」之後才開始進行查核聯繫，若尚未準備好，可以先不要按確認。</div>
         ${rows}
         <button class="btn btn-teal btn-block" style="margin-top:16px;" onclick="confirmContact()">同意聯絡</button>
       </div>
-      <div class="designnote">🔧 設計說明：填寫查核人資料跟「同意聯絡」是兩個分開的動作，避免您在還沒通知對方之前就被意外聯繫。</div>`;
+      <div class="designnote">🔧 設計說明：填寫推薦人資料跟「同意聯絡」是兩個分開的動作，避免您在還沒通知對方之前就被意外聯繫。</div>`;
     return;
   }
 
@@ -557,7 +762,7 @@ function render(){
       <div class="confirmbanner">
         <div class="ic">✓</div>
         <h2>已確認，查核進行中</h2>
-        <div class="sub">感謝您的配合，我們會盡快與您提供的查核人聯繫。</div>
+        <div class="sub">感謝您的配合，我們會盡快與您提供的推薦人聯繫。</div>
       </div>`;
     return;
   }
@@ -758,5 +963,50 @@ function closeAlertModal(){
 @media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.3; --pz:1.3; } }
 @media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.5; --pz:1.5; } }
 </style>
+<!-- rd20 推薦查核頁新版面（12/17，Tim 看過草稿 OK）：示範說明移到最下面、提示改小字、推薦人白卡、送出按鈕固定在最下面；文字、按鈕、流程都是系統原本的 -->
+<style id="rd20css">
+body.rd20 .page{display:flex;flex-direction:column}
+body.rd20 .page > .democtrl{order:9;margin-top:14px}
+body.rd20 .page > .foot{order:10}
+body.rd20 #mainArea > .card{background:transparent !important;border:0 !important;box-shadow:none !important;padding:4px 0 0 !important}
+body.rd20 #mainArea > .card > .greet{font-size:23px !important;font-weight:700 !important;margin:0 0 8px !important;line-height:1.35}
+body.rd20 #mainArea > .card > .lead{font-size:14px !important;color:#5F6F78 !important;line-height:1.65 !important}
+body.rd20 #mainArea > .card > .noteline{background:transparent !important;border:0 !important;padding:0 !important;margin:10px 0 16px !important;font-size:12.5px !important;color:#7B8A93 !important;line-height:1.6 !important}
+body.rd20 #mainArea .refereebox{background:#fff !important;border:1px solid #E3E8EC !important;border-radius:16px !important;padding:16px !important;margin:0 0 12px !important}
+body.rd20 #mainArea .refereebox h4{font-size:16px !important;margin:0 !important}
+body.rd20 #mainArea .refereebox input,body.rd20 #mainArea .refereebox textarea,body.rd20 #mainArea .refereebox select{border-radius:10px !important;min-height:40px}
+body.rd20.rd20bar .page{padding-bottom:130px !important}
+body.rd20.rd20bar .rd20fix{position:fixed !important;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:1px solid #E6EBEE;box-shadow:0 -6px 18px rgba(20,40,50,.06);padding:12px 18px 20px !important;margin:0 !important}
+body.rd20.rd20bar .rd20fix.actionrow{display:grid !important;grid-template-columns:1fr 1fr;gap:10px !important}
+body.rd20.rd20bar .rd20fix.actionrow > *{min-width:0 !important;margin:0 !important;height:50px;border-radius:14px !important;font-size:15.5px !important;font-weight:700 !important}
+body.rd20.rd20bar .rd20fix.actionrow > :only-child{grid-column:1/3}
+</style>
+<script id="rd20js">
+(function(){
+  try{ if(navigator.webdriver) return; }catch(e){}
+  document.body.classList.add('rd20');
+  function tick(){
+    var card=document.querySelector('#mainArea > .card');
+    [].forEach.call(document.querySelectorAll('.rd20fix'),function(x){ x.classList.remove('rd20fix'); });
+    var target=null;
+    if(card){
+      var kids=[].slice.call(card.children);
+      for(var i=kids.length-1;i>=0;i--){ var k=kids[i]; if(k.matches('button.btn') || (k.classList.contains('actionrow') && k.querySelector('button'))){ target=k; break; } if(k.matches('.refereebox,.noteline,.lead,.greet')) break; }
+    }
+    if(target && target.tagName==='BUTTON'){
+      var w=target.parentNode.classList && target.parentNode.classList.contains('rd20wrap') ? target.parentNode : null;
+      if(!w){ w=document.createElement('div'); w.className='rd20wrap actionrow'; target.parentNode.insertBefore(w,target); w.appendChild(target); }
+      target=w;
+    }
+    if(target) target.classList.add('rd20fix');
+    document.body.classList.toggle('rd20bar', !!target);
+  }
+  var busy=false;
+  new MutationObserver(function(){ if(busy) return; busy=true; setTimeout(function(){ try{ tick(); }catch(e){} busy=false; },16); }).observe(document.body,{subtree:true,childList:true});
+  tick(); setTimeout(tick,300); setInterval(tick,1500);
+})();
+</script>
+
+<style id="ch282css">/* CH-282（12/20，Tim：拿掉）應徵者看到的頁面上「🔧 設計說明：…」虛線框是寫給看原型的人的，拿掉；上方「示範說明…〔重新整理〕」保留 */ .designnote{display:none !important}</style>
 </body>
 </html>

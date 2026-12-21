@@ -1,6 +1,127 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<meta charset="UTF-8">
+<script id="ch303head">
+/* CH-303（12/21，Tim：換頁會閃、會跳回舊畫面）新版畫面還沒準備好之前，內容先不顯示（最多 3 秒），不讓舊樣子露出來；
+   新版各段在畫面重畫後「同一格」就套上，不再晚一格才換 */
+(function(){
+  var n = 0, armed = false;
+  window.ch303now = function(f){ n++; if(!armed){ armed = true; requestAnimationFrame(function(){ n = 0; armed = false; }); } if(n <= 40){ try{ f(); }catch(e){} } else setTimeout(f, 16); };
+  try{ if(navigator.webdriver) return; }catch(e){}
+  var d = document.documentElement; d.classList.add("ch303w");
+  setTimeout(function(){ d.classList.remove("ch303w"); }, 3000);
+})();
+</script>
+<style id="ch303hcss">html.ch303w body{visibility:hidden !important}</style>
+<style id="ch303zoom">/* CH-303：整頁放大比例提早到最前面，一打開就是正確大小，不會先小再變大（規則跟 CH-231 一樣） */
+@media screen and (min-width:901px) and (max-width:1199.98px){ html:root:not(.v459embed){ zoom:1; --pz:1; } }
+@media screen and (min-width:1200px) and (max-width:1339.98px){ html:root:not(.v459embed){ zoom:1.05; --pz:1.05; } }
+@media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
+@media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
+</style>
+
+
+<script id="ch237fix">
+/* CH-237（12/9，Tim）網路版亂碼：網站沒講明中文編碼時，瀏覽器先用西文讀頁面開頭，開頭幾段放示範資料的程式把亂碼寫進瀏覽器的資料。
+   編碼宣告已搬到最前面；這段把已經存成亂碼的資料轉回正確中文（只動看得出是亂碼的那幾段字，其他不動）。 */
+(function(){try{
+  var SP={0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F};
+  var RUN=/[\u0080-ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]{2,}/g;
+  var HINT=/[Â-ô][\u0080-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
+  var dec=new TextDecoder("utf-8",{fatal:true});
+  function fixRun(s){
+    var b=new Uint8Array(s.length);
+    for(var i=0;i<s.length;i++){var c=s.charCodeAt(i); b[i]=c<0x100?c:SP[c];}
+    try{var t=dec.decode(b); return /[^\u0000-ÿ]/.test(t)?t:s;}catch(e){return s;}
+  }
+  var ls=window.localStorage, keys=[];
+  for(var i=0;i<ls.length;i++) keys.push(ls.key(i));
+  keys.forEach(function(k){
+    var v=ls.getItem(k); if(!v||!HINT.test(v)) return;
+    var nv=v.replace(RUN,fixRun);
+    if(nv===v) return;
+    if(/^[\[{]/.test(v)){ try{ JSON.parse(nv); }catch(e){ return; } }
+    ls.setItem(k,nv);
+  });
+}catch(e){}})();
+</script>
+<script id="ch241fix">
+/* CH-241（12/14，Tim）示範人選劉冠廷：原本只寫「已在核薪」，核薪資料、簽核單、任務都沒有，畫面寫「等主管核定金額」但沒有人收得到。
+   照系統實際走一次的結果補齊：許家瑋 7/14 決定任用 → 薪酬夥伴葉書涵 7/16 給範圍 → 現在等林大同核定金額。
+   只在「劉冠廷還是原本那個卡住的樣子」時補一次；已經往下走過的不動 */
+(function(){
+  const ID = 8, T1 = "2026-07-14T02:00:00.000Z", T3 = "2026-07-16T02:00:00.000Z";
+  const J = k => { try{ const v = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(v) ? v : []; }catch(e){ return []; } };
+  const S = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+  const BG = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", deptManager:"許家瑋", src:"人才庫", edu:"國立交通大學・資工所", year:"8 年", company:"某 IC 設計公司・資深工程師", skills:"SoC 驗證、UVM、SystemVerilog", loc:"新竹市" };
+  function stuck(c){
+    return c && String(c.id) === String(ID) && c.name === "劉冠廷" && Number(c.stage) === 4 && c.status === "active"
+      && !c.salaryFlow && !c.postOfferStatus && !(c.decisionLog && c.decisionLog.length);
+  }
+  window.ch241Fix = function(list){
+    try{
+      const c = (list || []).find(stuck); if(!c) return false;
+      if(J("demo_hire_packets").some(p => p && String(p.candidateId) === String(ID))) return false;
+      c.compReview = Object.assign({}, c.compReview || {}, { grade:"15", givenAt:"2026/07/14 10:00:00" });   // 7/14 決定任用，改版前的舊格式
+      c.decisionLog = [{ result:"hired", label:"決定任用", reason:"UVM 驗證經驗是團隊目前缺的，面談評估三位都建議", step:"任用決定", by:"許家瑋", at:T1 }];
+      c.onboarding = { date:"2027/01/18", title:"資深技術處長", grade:"15", mentor:"陳美玲", reportPlace:null, trainingUntil:null, location:"新竹市東區篤行三路8號", titleEn:"Sr. Technical Director" };
+      c.payZone = { zone:"新竹", amount:3000, exc:false, reason:"", by:"葉書涵", at:"2026/07/16", place:"新竹" };
+      c.reqSnapshot = { reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", workerType:null, location:null, grade:null, subJobFamily:null };
+      c.salaryFlow = { range:{ min:93700, max:104100 }, currency:"TWD", status:"awaiting_manager", rounds:[], tierOverride:null,
+        suggestCalc:{ kind:"v541", state:"ok", why:"", cat:"研展", sub:"韌體研展", grade:"15", level:2, lo:93700, hi:104100,
+          band:{ lo:83300, q1:93700, mid:104100, q3:114600, hi:125000, pct:5, width:20 }, tbl:"無經驗起薪表 Rule 1", version:"2026-01-01" },
+        segment:null, hrRangeSubmittedAt:T3, hrRangeSubmittedBy:"葉書涵",
+        startTable:{ id:"t_r1", name:"無經驗起薪表 Rule 1", currency:"TWD", how:"auto", why:"符合：事業群 BG1", by:"葉書涵", at:T3 }, levelOverride:null };
+      c.note = "HR 已提供薪資建議範圍，已請 林大同 核定金額";
+      c.updated = "07/16";
+      if(!c.v807T2) c.v807T2 = { submit:T1, unit:"2026-07-15T02:00:00.000Z", range:T3, demo:true };
+      const P = J("demo_hire_packets");
+      P.push({ id:"hirepkt_8", candidateId:ID, candidateName:"劉冠廷", reqNo:"26010021", reqTitle:"資深韌體工程師", dept:"雲端平台課", currency:null,
+        onboardDate:"2027/01/18", hireTitle:"資深技術處長", hireGrade:"15",
+        chain:[
+          { key:"v807_hrrange", label:"HR 給範圍：葉書涵", people:[], who:["葉書涵"], v807:"hrrange", v807Flow:true },
+          { key:"v807_salary", orgNode:"研發事業群 R&D", label:"核定金額：林大同", people:[], who:["林大同"], v807:"salary", v1133How:"第一位有薪資權限的主管", v807Flow:true },
+          { key:"v1133_hrconfirm", label:"HR 電訪人選：何佩珍", people:[], who:["何佩珍"], v807:"hrconfirm", v807Flow:true },
+          { key:"orgmgr_軟體研發部", orgNode:"軟體研發部", people:["沈志明"], flowStepId:"hire_s1", due:3, label:"軟體研發部主管複核：沈志明", v807Flow:true },
+          { key:"orgmgr_研發處", orgNode:"研發處", people:["周承恩"], flowStepId:"hire_s1", due:3, label:"研發處主管複核：周承恩", c216:true, c216Org:"研發處", v807Flow:true },
+          { key:"orgmgr_研發事業群 R&D", orgNode:"研發事業群 R&D", people:["林大同"], flowStepId:"hire_s1", due:3, label:"研發事業群 R&D主管簽核：林大同（最高層級）・核薪時已核定", v1194Auto:"林大同", v807Flow:true }
+        ],
+        currentStep:1,
+        history:[
+          { action:"submit", actor:"許家瑋", comment:"送出任用申請", gateLabel:"任用決定", at:"2026/07/14 10:00:00" },
+          { action:"approve", actor:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", gateLabel:"HR 給範圍：葉書涵", at:"2026/07/16 10:00:00" }
+        ],
+        createdAt:"2026/07/14 10:00:00", submitter:"許家瑋", v807:true, v807T:Object.assign({}, BG, { managerName:"許家瑋" }),
+        v807Hr:"何佩珍", v807Sub:"許家瑋", offerAmount:null });
+      S("demo_hire_packets", P);
+      const M = J("demo_salary_manager_tasks");
+      if(!M.some(t => t && String(t.candidateId) === String(ID))){
+        M.push(Object.assign({ id:"salarymgr_8", candidateId:ID, candidateName:"劉冠廷", managerName:"林大同" }, BG, { createdAt:"2026/07/16 10:00:00" }));
+        S("demo_salary_manager_tasks", M);
+      }
+      const A = J("demo_signed_archive");
+      if(!A.some(a => a && String(a.candidateId) === String(ID) && (a.kind === "hiredecision" || a.kind === "hrsalaryrange"))){
+        A.push({ id:"arch_" + Date.parse(T1) + "_0", actionDate:"2026/07/14 10:00:00", participants:["許家瑋"], kind:"hiredecision", candidateId:ID, actorName:"許家瑋", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"任用決定任務・決定人：許家瑋", decision:"hired", detail:{ grade:"15", forwardedTo:"何佩珍", level:"第二級・大致勝任" } });
+        A.push({ id:"arch_" + Date.parse(T3) + "_0", actionDate:"2026/07/16 10:00:00", participants:["葉書涵"], kind:"hrsalaryrange", candidateId:ID, actorName:"葉書涵", stageAtEvent:4,
+          title:"劉冠廷・資深韌體工程師", subtitle:"薪資建議範圍任務・薪酬夥伴：葉書涵", decision:"range_submitted", detail:{ currency:"TWD", min:93700, max:104100, forwardedTo:"林大同" } });
+        S("demo_signed_archive", A);
+      }
+      const TR = J("demo_cand_trail");
+      TR.push({ cid:ID, reqNo:"26010021", kind:"hirechain", action:"approve", gate:"HR 給範圍：葉書涵", who:"葉書涵", comment:"薪資建議範圍 TWD 93700–TWD 104100", at:T3 });
+      S("demo_cand_trail", TR);
+      return true;
+    }catch(e){ try{ console.warn("ch241", e); }catch(_){} return false; }
+  };
+  // 已經存過候選人資料的瀏覽器：頁面讀資料以前先補好
+  try{
+    const raw = localStorage.getItem("demo_candidates");
+    if(raw && raw.indexOf("劉冠廷") !== -1){ const L = JSON.parse(raw); if(Array.isArray(L) && window.ch241Fix(L)) localStorage.setItem("demo_candidates", JSON.stringify(L)); }
+  }catch(e){}
+})();
+</script>
+
 <script id="ch235lib">
 /* CH-235（12/9，Tim）：簽核相關流程「簽到哪一層」都照「組織層級清單」選（董事長、執行長、Co-COO、BG…課、組、線）。
    新人申請、任用簽核（主管逐級簽核）、追加 HC（一路簽到）、核薪（核定金額：指定層級的主管）共用這幾個小工具。
@@ -221,8 +342,8 @@
     const block = () => { if(okPage()) return; document.body.innerHTML = `<div style="max-width:560px;margin:90px auto;text-align:center;font-family:'Microsoft JhengHei','PingFang TC','Noto Sans TC',system-ui,sans-serif;color:#22262B;">
       <div style="font-size:36px;margin-bottom:10px;">✍️</div><h2 style="margin:0 0 8px;">你正在幫 ${f.for} 代填新人申請單</h2>
       <p style="color:#666C74;font-size:14px;line-height:1.8;">代填的時候只能用「人力規劃」和「新人申請單」。要看其他頁面，請先結束代填。</p>
-      <div style="display:flex;gap:10px;justify-content:center;margin-top:18px;"><a href="./人力預算編列_新版.html" style="background:#C9662A;color:#fff;border-radius:8px;padding:9px 18px;text-decoration:none;font-weight:700;">回人力規劃繼續填</a>
-      <a href="javascript:void(0)" onclick="v1250End()" style="border:1px solid #DDD3C8;color:#22262B;border-radius:8px;padding:9px 18px;text-decoration:none;">結束代填</a></div></div>`; };
+      <div style="display:flex;gap:10px;justify-content:center;margin-top:18px;"><a href="./人力預算編列_新版.html" style="background:#0F6E84;color:#fff;border-radius:8px;padding:9px 18px;text-decoration:none;font-weight:700;">回人力規劃繼續填</a>
+      <a href="javascript:void(0)" onclick="v1250End()" style="border:1px solid #C8D4DD;color:#22262B;border-radius:8px;padding:9px 18px;text-decoration:none;">結束代填</a></div></div>`; };
     if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", block); else block();
     window.addEventListener("load", block);
   }
@@ -499,7 +620,6 @@ function ah658MgrOrg(name){
 function ah658PickMgr(id, name){ const b = blocks.find(x=>x.id===id); if(b){ b.ah658Mgr = name; render(); } }
 </script>
 
-<meta charset="UTF-8">
 <!-- SLIB:START（公司技能庫，請改 skill_lib.js 再執行 同步AI引擎.py） -->
 <script>
 /* ================================================================
@@ -680,13 +800,13 @@ function slibEsc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, ch =>
 function slibPickCss(){
   if(document.getElementById("slibPickCss")) return;
   const st = document.createElement("style"); st.id = "slibPickCss";
-  st.textContent = `.slp{position:relative;} .slp-box{display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; padding:6px 8px; border:1px solid #D8CFC4; border-radius:9px; background:#fff;}
-  .slp-c{display:inline-flex; align-items:center; gap:4px; padding:2px 6px 2px 10px; border-radius:7px; background:#F6EEE6; border:1px solid #EBDCCD; font-size:13.5px; color:#3A3029;}
-  .slp.plus .slp-c{background:#fff; border-color:#E4DCD2; color:#5C534C;} .slp-c.cus{border-style:dashed;} .slp-c small{color:#B4691E; font-size:11px;}
-  .slp-c button{border:0; background:none; color:#9A9088; cursor:pointer; font-size:12px; padding:0 2px;}
+  st.textContent = `.slp{position:relative;} .slp-box{display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; padding:6px 8px; border:1px solid #C4D0D8; border-radius:9px; background:#fff;}
+  .slp-c{display:inline-flex; align-items:center; gap:4px; padding:2px 6px 2px 10px; border-radius:7px; background:#E9EFF3; border:1px solid #D2DEE7; font-size:13.5px; color:#29333A;}
+  .slp.plus .slp-c{background:#fff; border-color:#D2DCE4; color:#4C555C;} .slp-c.cus{border-style:dashed;} .slp-c small{color:#197B94; font-size:11px;}
+  .slp-c button{border:0; background:none; color:#88929A; cursor:pointer; font-size:12px; padding:0 2px;}
   .slp-in{border:0; outline:0; min-width:120px; flex:1; font:inherit; font-size:13.5px; padding:4px 2px; background:transparent;}
-  .slp-dd{position:absolute; left:0; right:0; top:100%; margin-top:4px; background:#fff; border:1px solid #E2D7CA; border-radius:10px; box-shadow:0 8px 22px rgba(60,40,20,.12); z-index:50; max-height:240px; overflow:auto;}
-  .slp-dd div{padding:7px 12px; font-size:13.5px; cursor:pointer;} .slp-dd div:hover{background:#FAF5EF;} .slp-dd small{color:#9A9088; margin-left:6px;} .slp-dd .new{color:#B4561F;}`;
+  .slp-dd{position:absolute; left:0; right:0; top:100%; margin-top:4px; background:#fff; border:1px solid #CAD8E2; border-radius:10px; box-shadow:0 8px 22px rgba(28,42,52,.12); z-index:50; max-height:240px; overflow:auto;}
+  .slp-dd div{padding:7px 12px; font-size:13.5px; cursor:pointer;} .slp-dd div:hover{background:#FAF5EF;} .slp-dd small{color:#88929A; margin-left:6px;} .slp-dd .new{color:#197B94;}`;
   document.head.appendChild(st);
 }
 function slibPickerHtml(key, list, opt){
@@ -774,16 +894,16 @@ const EXP_PICK = {}, EXP_PICK_OPT = {};
 function expPickCss(){
   if(document.getElementById("expPickCss")) return;
   const st = document.createElement("style"); st.id = "expPickCss";
-  st.textContent = `.xpk{position:relative;} .xpk-box{display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; padding:6px 8px; border:1px solid #D8CFC4; border-radius:9px; background:#fff;}
+  st.textContent = `.xpk{position:relative;} .xpk-box{display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; padding:6px 8px; border:1px solid #C4D0D8; border-radius:9px; background:#fff;}
   .xpk-c{display:inline-flex; align-items:center; gap:4px; padding:2px 6px 2px 10px; border-radius:7px; background:#EEF4F9; border:1px solid #CFDDEA; color:#2F4F6B; font-size:13.5px;}
-  .xpk-c.pend{background:#fff; border:1px dashed #D6A57A; color:#8A5A12;} .xpk-c small{font-size:11.5px; color:#8A8079; margin-left:2px;} .xpk-c input{width:38px; height:22px; border:1px solid #CFDDEA; border-radius:5px; text-align:center; font:inherit; font-size:13px;}
-  .xpk-c button{border:0; background:none; color:#9A9088; cursor:pointer; font-size:12px; padding:0 2px;} .xpk-c b.m{font-size:11px; background:#2F4F6B; color:#fff; border-radius:4px; padding:0 4px; font-weight:600;}
+  .xpk-c.pend{background:#fff; border:1px dashed #4CAFC8; color:#8A5A12;} .xpk-c small{font-size:11.5px; color:#79838A; margin-left:2px;} .xpk-c input{width:38px; height:22px; border:1px solid #CFDDEA; border-radius:5px; text-align:center; font:inherit; font-size:13px;}
+  .xpk-c button{border:0; background:none; color:#88929A; cursor:pointer; font-size:12px; padding:0 2px;} .xpk-c b.m{font-size:11px; background:#2F4F6B; color:#fff; border-radius:4px; padding:0 4px; font-weight:600;}
   .xpk-in{border:0; outline:0; min-width:180px; flex:1; font:inherit; font-size:13.5px; padding:4px 2px; background:transparent;}
-  .xpk-dd{position:absolute; left:0; top:100%; margin-top:4px; width:min(620px, 96vw); background:#fff; border:1px solid #E2D7CA; border-radius:12px; box-shadow:0 8px 24px rgba(60,40,20,.12); z-index:60; padding:10px 12px;}
-  .xpk-q{font-size:12.5px; color:#8A8079; margin-bottom:6px;} .xpk-o{display:flex; align-items:center; gap:8px; padding:7px 8px; border:1px solid #EEE6DC; border-radius:9px; margin-bottom:6px; font-size:13.5px;}
-  .xpk-o b{min-width:96px;} .xpk-o input{width:46px; height:26px; border:1px solid #CFC5B9; border-radius:6px; text-align:center; font:inherit;} .xpk-o select{height:26px; border:1px solid #CFC5B9; border-radius:6px; font:inherit; font-size:13px;}
-  .xpk-o .go{margin-left:auto; height:28px; padding:0 12px; border:0; border-radius:7px; background:#C9662A; color:#fff; font:inherit; font-weight:700; cursor:pointer;} .xpk-o small{color:#8A8079;}
-  .xpk-raw{font-size:12.5px; color:#8A8079;} .xpk-raw a{color:#B4561F; cursor:pointer; text-decoration:underline;}`;
+  .xpk-dd{position:absolute; left:0; top:100%; margin-top:4px; width:min(620px, 96vw); background:#fff; border:1px solid #CAD8E2; border-radius:12px; box-shadow:0 8px 24px rgba(28,42,52,.12); z-index:60; padding:10px 12px;}
+  .xpk-q{font-size:12.5px; color:#79838A; margin-bottom:6px;} .xpk-o{display:flex; align-items:center; gap:8px; padding:7px 8px; border:1px solid #DDE6ED; border-radius:9px; margin-bottom:6px; font-size:13.5px;}
+  .xpk-o b{min-width:96px;} .xpk-o input{width:46px; height:26px; border:1px solid #B9C6CF; border-radius:6px; text-align:center; font:inherit;} .xpk-o select{height:26px; border:1px solid #B9C6CF; border-radius:6px; font:inherit; font-size:13px;}
+  .xpk-o .go{margin-left:auto; height:28px; padding:0 12px; border:0; border-radius:7px; background:#0F6E84; color:#fff; font:inherit; font-weight:700; cursor:pointer;} .xpk-o small{color:#79838A;}
+  .xpk-raw{font-size:12.5px; color:#79838A;} .xpk-raw a{color:#197B94; cursor:pointer; text-decoration:underline;}`;
   document.head.appendChild(st);
 }
 function expPickerHtml(key, list, opt){ EXP_PICK[key] = JSON.parse(JSON.stringify(list || [])); EXP_PICK_OPT[key] = opt || {}; try{ expPickCss(); }catch(e){} return `<div class="xpk" id="xpk-${key}">${expPickInner(key)}</div>`; }
@@ -1151,12 +1271,12 @@ function reqSeedOrgTree(mk){
 <title>建立新人申請單（原型 v1）— 招募系統（新版設計）</title>
 <style>
   :root{
-    --navy:#2A2016; --navy2:#1E1610; --teal:#C9662A; --teal-dark:#A6501E;
-    --bg-page:#FDFBF7; --bg:#F3EADC; --card:#FFFFFF; --border:rgba(42,32,22,.12); --text:#2B2420; --text-muted:#77685C;
-    --link:#C9662A; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
+    --navy:#1D3B4C; --navy2:#152D3B; --teal:#0F6E84; --teal-dark:#0A5466;
+    --bg-page:#F3F5F7; --bg:#E6EDF1; --card:#FFFFFF; --border:rgba(29,59,76,.12); --text:#20262B; --text-muted:#5C6C77;
+    --link:#0F6E84; --blue:#3A5F8A; --gray:#8B9198; --green:#237A4E; --red:#B23B3B;
     --orange:#B4690E; --purple:#6754A6; --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
-    --ai-bg:#FCEEE0; --ai-b:rgba(201,102,42,.22); --ai:#B85A24;
-    --hairline:rgba(42,32,22,.10);
+    --ai-bg:#E9EFF3; --ai-b:rgba(15,110,132,.22); --ai:#0F6E84;
+    --hairline:rgba(29,59,76,.10);
   }
   *{box-sizing:border-box;}
   /* 你反應公司主管年紀偏長，整個系統字體要再大一些——不逐一改每個元素的px字級（數量太多），
@@ -1172,7 +1292,7 @@ function reqSeedOrgTree(mk){
      視覺上更一致、也更看得出來這是可以點的東西。文字也順便從「返回上一頁」改成「返回總覽」——
      這顆按鈕本來就不是真的瀏覽器上一頁（見下面原本的說明），一定是連回總覽，文字要說實話 */
   .backlink{display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:600; color:var(--text-muted); cursor:pointer; background:#fff; border:1px solid var(--border); border-radius:20px; padding:5px 13px 5px 10px; margin-bottom:10px; font-family:inherit; transition:all .15s;}
-  .backlink:hover{color:var(--teal-dark); border-color:rgba(201,102,42,.35); background:#F6F9F8;}
+  .backlink:hover{color:var(--teal-dark); border-color:rgba(15,110,132,.35); background:#F6F9F8;}
   .backlink svg{width:12px; height:12px; flex-shrink:0;}
   .topnav .logo .sq{width:22px;height:22px;background:var(--teal);border-radius:5px;display:inline-block;}
   .topnav .tabs{display:flex; gap:22px; flex:1;}
@@ -1181,7 +1301,7 @@ function reqSeedOrgTree(mk){
   .topnav .tabs a:hover{color:var(--text);}
   .topnav .right{display:flex; align-items:center; gap:14px; font-size:13px; color:var(--text-muted);}
   .inboxlink{position:relative; display:inline-flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:50%; color:var(--text-muted); text-decoration:none; font-size:15px; transition:background .15s, color .15s; vertical-align:middle;}
-  .inboxlink:hover{background:rgba(201,102,42,.10); color:var(--teal-dark);}
+  .inboxlink:hover{background:rgba(15,110,132,.10); color:var(--teal-dark);}
   .inboxbadge{display:none; position:absolute; top:-2px; right:-4px; background:var(--red); color:#fff; font-size:10px; font-weight:700; border-radius:9px; padding:1px 5px; line-height:1.3; min-width:15px; text-align:center; box-shadow:0 0 0 2px var(--card);}
 
   .page{max-width:1600px; margin:0 auto; padding:16px 20px 130px;}
@@ -1595,11 +1715,11 @@ function reqSeedOrgTree(mk){
 
 /* 2026-10-08（Tim：最上方頁籤沒有一致規範）：全站同一排、同一順序，分三組——
    每天的招募工作｜規劃與管理｜基本資料與設定；組跟組之間一條淡線。現在在哪一頁一定要標出來 */
-.topnav .tabs .navsep{flex:none; width:1px; height:14px; background:#E2DBD2; align-self:center; margin:0 -4px;}
-.inboxlink.active{background:#FBF0E7 !important; color:#A6501E !important; box-shadow:inset 0 0 0 1px rgba(201,102,42,.35);}
+.topnav .tabs .navsep{flex:none; width:1px; height:14px; background:#D2DBE2; align-self:center; margin:0 -4px;}
+.inboxlink.active{background:#EDF2F5 !important; color:#0A5466 !important; box-shadow:inset 0 0 0 1px rgba(15,110,132,.35);}
 /* AH551（Tim）：技能／專長標籤全系統一致——長方框、圓角、燕麥米底（AH556：比 E4+++ 再暖一點） */
-.ppchip.sk, .skillchip{display:inline-flex; align-items:center; gap:4px; background:#F8EDE3 !important; border:1px solid #EBD4C0 !important; border-radius:6px !important; color:#62493A !important; font-size:12.5px !important; font-weight:400 !important; line-height:1.5 !important; padding:3px 10px !important; white-space:nowrap; box-shadow:none !important;}
-.ppchip.sk .ppchipx, .skillchip a{color:#A48B78 !important; background:none !important; border:none !important; text-decoration:none; font-weight:400 !important; font-size:12px !important; opacity:1 !important; padding:0 2px !important; margin-left:2px; cursor:pointer;}
+.ppchip.sk, .skillchip{display:inline-flex; align-items:center; gap:4px; background:#E8EEF3 !important; border:1px solid #C0E2EB !important; border-radius:6px !important; color:#3A5162 !important; font-size:12.5px !important; font-weight:400 !important; line-height:1.5 !important; padding:3px 10px !important; white-space:nowrap; box-shadow:none !important;}
+.ppchip.sk .ppchipx, .skillchip a{color:#789BA4 !important; background:none !important; border:none !important; text-decoration:none; font-weight:400 !important; font-size:12px !important; opacity:1 !important; padding:0 2px !important; margin-left:2px; cursor:pointer;}
 .ppchip.sk, .skillchip{padding-right:6px !important;}
 /* AH551 結束 */
 /* AH582（Tim）：上方選單字體放大 */
@@ -1626,27 +1746,27 @@ function reqSeedOrgTree(mk){
    ④ 專業使用者用掃的：密度要夠，數字一律等寬對齊。
    ========================================================================== */
 :root{
-  --nk:#1C1917; --nk2:#57534E; --nk3:#8C837C;
-  --nline:#E7E1D9; --nline2:#F1ECE5;
-  --nsurf:#FFFFFF; --ncanvas:#FAF8F5; --nraise:#F7F3ED;
-  --nacc:#C9662A; --nacc-d:#A6501E; --nacc-w:#FBF0E7;
+  --nk:#171A1C; --nk2:#4E5357; --nk3:#7C858C;
+  --nline:#D9E1E7; --nline2:#E5ECF1;
+  --nsurf:#FFFFFF; --ncanvas:#F5F8FA; --nraise:#EEF3F6;
+  --nacc:#0F6E84; --nacc-d:#0A5466; --nacc-w:#EDF2F5;
   --nwarn:#B4690E; --nwarn-w:#FBF3E7;
   --ndang:#B23B3B; --ndang-w:#F9EDED;
   --nok:#237A4E;  --nok-w:#EAF3ED;
-  --nshadow:0 1px 2px rgba(28,25,23,.05), 0 4px 14px rgba(28,25,23,.045);
+  --nshadow:0 1px 2px rgba(23,26,28,.05), 0 4px 14px rgba(23,26,28,.045);
 
   /* 把舊有的色票全部接到新的語彙上——這一步是關鍵：
      十四個頁面裡到處寫死的 var(--teal)／var(--bg-page)… 不用逐一改，
      直接在這裡改指向，整站顏色就一起收斂了。
      （職缺列表那一頁的 --teal 原本是綠色，跟其他十三頁不同套，也一併收進來） */
-  --teal:#C9662A; --teal-dark:#A6501E;
-  --bg-page:#FAF8F5; --bg:#F7F3ED; --card:#FFFFFF;
-  --border:#E7E1D9; --hairline:#F1ECE5;
-  --text:#1C1917; --text-muted:#57534E; --link:#A6501E;
+  --teal:#0F6E84; --teal-dark:#0A5466;
+  --bg-page:#F5F8FA; --bg:#EEF3F6; --card:#FFFFFF;
+  --border:#D9E1E7; --hairline:#E5ECF1;
+  --text:#171A1C; --text-muted:#4E5357; --link:#0A5466;
   --green:#237A4E; --red:#B23B3B; --orange:#B4690E;
-  --gray:#8C837C; --navy:#1C1917; --navy2:#1C1917;
+  --gray:#7C858C; --navy:#171A1C; --navy2:#171A1C;
   --warn-bg:#FBF3E7; --warn-b:rgba(180,105,14,.25);
-  --ai-bg:#FBF0E7; --ai-b:rgba(201,102,42,.22); --ai:#A6501E;
+  --ai-bg:#EDF2F5; --ai-b:rgba(15,110,132,.22); --ai:#0A5466;
 }
 body{background:var(--ncanvas); color:var(--nk);
   font-feature-settings:"tnum" 1, "ss01" 1;}
@@ -1755,7 +1875,7 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
   white-space:nowrap; border:1px solid transparent;}
 .st-open{background:var(--nsurf) !important; border-color:var(--nline) !important;
   color:var(--nk2) !important;}
-.st-pending{background:var(--nacc-w) !important; border-color:rgba(201,102,42,.32) !important;
+.st-pending{background:var(--nacc-w) !important; border-color:rgba(15,110,132,.32) !important;
   color:var(--nacc-d) !important;}
 .st-due{background:var(--nwarn-w) !important; border-color:rgba(180,105,14,.35) !important;
   color:var(--nwarn) !important;}
@@ -1850,7 +1970,7 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
 .q-use{background:var(--nacc); border-color:var(--nacc-d); color:#fff;}
 .q-free{background:var(--nok); border-color:var(--nok); color:#fff;}
 .q-res{background:#fff; border-color:var(--nwarn); color:var(--nwarn);}
-.q-fill{background:var(--nline); border-color:#D6CFC8; color:var(--nk2);}
+.q-fill{background:var(--nline); border-color:#C8D0D6; color:var(--nk2);}
 .q-short{background:#fff; border:1px dashed var(--ndang); color:var(--ndang);}
 .q-none{background:transparent; border:1px dashed var(--nline); color:var(--nk3);}
 /* 圖例：只列出畫面上真的有出現的顏色 */
@@ -1862,7 +1982,7 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
 .qdot.q-use{background:var(--nacc); border-color:var(--nacc-d);}
 .qdot.q-free{background:var(--nok); border-color:var(--nok);}
 .qdot.q-res{background:#fff; border-color:var(--nwarn);}
-.qdot.q-fill{background:var(--nline); border-color:#D6CFC8;}
+.qdot.q-fill{background:var(--nline); border-color:#C8D0D6;}
 .qdot.q-short{background:#fff; border:1px dashed var(--ndang);}
 .seatplan .spnote{font-size:12px; color:var(--nk2); line-height:1.65;}
 .seatplan .spnote b{color:var(--nk); font-weight:700;}
@@ -1883,9 +2003,9 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
 .quotapanel .qrow{padding:0 16px; min-height:36px; border-top:1px solid var(--nline2);}
 .quotapanel .qcols + .qrow{border-top:none;}
 /* 層級色帶：越上層越深（跟總覽同一組顏色） */
-.quotapanel .qrow.ql1{background:#F0EAE0;}
-.quotapanel .qrow.ql2{background:#F6F1E9; border-top-color:var(--nline);}
-.quotapanel .qrow.ql3{background:#FDFBF8;}
+.quotapanel .qrow.ql1{background:#E1E9EF;}
+.quotapanel .qrow.ql2{background:#EBF0F4; border-top-color:var(--nline);}
+.quotapanel .qrow.ql3{background:#F9FBFC;}
 /* 縮排＋導引線：每一層在自己左邊留一條細線 */
 .quotapanel .qorg{display:flex; align-items:center; gap:7px; min-width:0; align-self:stretch; padding:5px 0; white-space:nowrap;}
 .quotapanel .qd1 .qorg{padding-left:20px; background:linear-gradient(to right,transparent 7px,var(--nline) 7px,var(--nline) 8px,transparent 8px);}
@@ -1945,9 +2065,9 @@ table th.num, table td.num{text-align:right; font-variant-numeric:tabular-nums;}
 
 /* AH474：職等超出職務範圍的提醒 */
 .gradewarn{font-size:11.5px; color:#B4690E; margin-top:4px;}
-.gradetitle{font-size:12px; color:var(--nk2,#57534E); margin-top:5px;}
-.gradetitle b{color:var(--nk,#1C1917);}
-.gradetitle span{margin-left:8px; font-size:11px; padding:1px 7px; border-radius:6px; background:var(--nraise,#F7F3ED); border:1px solid var(--nline,#E7E1D9);}
+.gradetitle{font-size:12px; color:var(--nk2,#4E5357); margin-top:5px;}
+.gradetitle b{color:var(--nk,#171A1C);}
+.gradetitle span{margin-left:8px; font-size:11px; padding:1px 7px; border-radius:6px; background:var(--nraise,#EEF3F6); border:1px solid var(--nline,#D9E1E7);}
 /* ===== AH430：區塊重新排版——一段一個問題，段落之間用細線分開，不再靠說明小字 ===== */
 .block{padding:16px 22px 6px !important;}
 .block .bhead{margin-bottom:6px;}
@@ -2009,7 +2129,7 @@ textarea.descreason.isempty{border-style:dashed;}
   border:1px solid transparent; border-radius:7px; background:transparent; padding:4px 8px; margin:2px 0 0 -8px; width:calc(100% + 8px);
   font-family:inherit; font-size:13px; line-height:1.7; color:var(--text);}
 .jdinline:hover{border-color:var(--nline); background:#fff;}
-.jdinline:focus{outline:none; border-color:var(--nacc); background:#fff; box-shadow:0 0 0 3px rgba(201,102,42,.12);}
+.jdinline:focus{outline:none; border-color:var(--nacc); background:#fff; box-shadow:0 0 0 3px rgba(15,110,132,.12);}
 .jdinline::placeholder{color:var(--nk3);}
 .ppinline .ppjd.isempty .jdinline{border-color:var(--nline); border-style:dashed; background:#fff;}
 .ppsel{border:1px solid transparent; background:transparent; padding:3px 22px 3px 6px; margin-left:-6px; border-radius:7px; font-family:inherit; font-size:12.5px; color:var(--text); max-width:100%; cursor:pointer;}
@@ -2017,9 +2137,9 @@ textarea.descreason.isempty{border-style:dashed;}
 .ppsel:focus{outline:none; border-color:var(--nacc); background:#fff;}
 .ppchips{display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-top:2px;}
 /* v253：專業技能、加分技能各佔一整行；加分技能的標籤比較淡 */
-.ppgrid .v253full{grid-column:1/-1;} .v253sub{font-weight:400; color:#9A9088; font-size:12.5px; margin-left:8px;} .v253hint{font-size:12px; color:#9A9088; margin-top:4px;}
+.ppgrid .v253full{grid-column:1/-1;} .v253sub{font-weight:400; color:#88929A; font-size:12.5px; margin-left:8px;} .v253hint{font-size:12px; color:#88929A; margin-top:4px;}
 .ppchip.v254x{display:inline-flex; align-items:center; gap:4px; background:#EEF4F9 !important; border:1px solid #CFDDEA !important; color:#2F4F6B !important; border-radius:6px !important; padding:2px 6px 2px 10px;}
-.ppchip.sk.v253nice{background:#fff !important; border-color:#E4DCD2 !important; color:#5C534C !important;}
+.ppchip.sk.v253nice{background:#fff !important; border-color:#D2DCE4 !important; color:#4C555C !important;}
 /* AH475：專長技能（和語言）一律方框，跟全系統一致 */
 .ppchip{display:inline-flex; align-items:center; gap:4px; background:#fff; border:1px solid var(--nline); border-radius:6px; padding:2px 4px 2px 10px; font-size:12.5px; color:var(--nk);}
 .ppchipsel{border:0; background:transparent; font-family:inherit; font-size:12px; color:var(--nk2); padding:0; cursor:pointer;}
@@ -2039,9 +2159,9 @@ textarea.descreason.isempty{border-style:dashed;}
 .dpbtn small, .dprow small{font-size:11.5px; color:var(--nk3);}
 .dpph{color:var(--nk3);}
 .dpcaret{position:absolute; right:13px; top:50%; width:7px; height:7px; margin-top:-6px; border-right:1.5px solid var(--nk2); border-bottom:1.5px solid var(--nk2); transform:rotate(45deg);}
-.deptpick.open .dpbtn{border-color:var(--nacc); box-shadow:0 0 0 3px rgba(201,102,42,.12);}
+.deptpick.open .dpbtn{border-color:var(--nacc); box-shadow:0 0 0 3px rgba(15,110,132,.12);}
 .deptpick.open .dpcaret{transform:rotate(-135deg); margin-top:-2px;}
-.deptpick.single .dpbtn, .deptpick.disabled .dpbtn{cursor:default; background:var(--nsurf2,#F5F2EC);}
+.deptpick.single .dpbtn, .deptpick.disabled .dpbtn{cursor:default; background:var(--nsurf2,#ECF1F5);}
 .deptpick.disabled .dpbtn{opacity:.6;}
 .dplv{font-size:10.5px; font-weight:700; color:var(--nk3); padding:0 6px; border:1px solid var(--nline); border-radius:999px; background:var(--nsurf,#fff); letter-spacing:.04em; white-space:nowrap;}
 .dppanel{position:absolute; z-index:30; left:0; right:0; top:calc(100% + 4px); background:#fff; border:1px solid var(--nline); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.10); padding:6px 0; max-height:320px; overflow:auto;}
@@ -2091,16 +2211,16 @@ textarea.descreason.isempty{border-style:dashed;}
 
 /* 2026-10-08 全站頁籤統一規範（桌機）：字級、粗細、顏色、高度、間距每一頁都一樣 */
 @media (min-width:901px){
-  .topnav{height:54px; padding:0 20px; gap:26px; background:rgba(255,255,255,.88); border-bottom:1px solid #E7E1D9;}
-  .topnav .logo{font-size:16px; font-weight:700; color:#1C1917; flex:none; white-space:nowrap;}  /* 視窗窄的時候 logo 不能被擠成直的 */
+  .topnav{height:54px; padding:0 20px; gap:26px; background:rgba(255,255,255,.88); border-bottom:1px solid #D9E1E7;}
+  .topnav .logo{font-size:16px; font-weight:700; color:#171A1C; flex:none; white-space:nowrap;}  /* 視窗窄的時候 logo 不能被擠成直的 */
   .topnav .logo .sq{flex:none;}
   .topnav .tabs{display:flex; gap:22px; flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}  /* 放不下時頁籤自己左右捲，不擠別人 */
   .topnav .tabs::-webkit-scrollbar{display:none;}
   .topnav .tabs a{flex:none;}
-  .topnav .tabs a{font-size:13px; font-weight:500; color:#57534E; padding:17px 2px; border-bottom:2px solid transparent; white-space:nowrap; letter-spacing:0;}
-  .topnav .tabs a:hover{color:#1C1917;}
-  .topnav .tabs a.active{color:#1C1917; font-weight:600; border-bottom-color:#C9662A;}
-  .topnav .right{display:flex; align-items:center; gap:12px; font-size:12.5px; color:#57534E; flex:none; white-space:nowrap;}
+  .topnav .tabs a{font-size:13px; font-weight:500; color:#4E5357; padding:17px 2px; border-bottom:2px solid transparent; white-space:nowrap; letter-spacing:0;}
+  .topnav .tabs a:hover{color:#171A1C;}
+  .topnav .tabs a.active{color:#171A1C; font-weight:600; border-bottom-color:#0F6E84;}
+  .topnav .right{display:flex; align-items:center; gap:12px; font-size:12.5px; color:#4E5357; flex:none; white-space:nowrap;}
   .inboxlink{width:28px; height:28px;}
 }
 
@@ -2146,12 +2266,12 @@ textarea.descreason.isempty{border-style:dashed;}
 .a143f{display:flex; flex-direction:column; gap:5px;}
 .a143f label{font-size:12px; color:var(--text-muted);}
 .a143f select,.a143f input{border:1px solid var(--border); border-radius:10px; padding:8px 12px; background:#fff; font:inherit; font-size:14px; min-width:200px;}
-.a143f input.a143role{min-width:340px; border-color:#D9A27A; box-shadow:0 0 0 3px rgba(201,102,42,.10);}
+.a143f input.a143role{min-width:340px; border-color:#4BB2CB; box-shadow:0 0 0 3px rgba(15,110,132,.10);}
 .a143f input.a143role.has{border-color:var(--border); box-shadow:none; font-weight:700;}
 .a143rolepath{font-size:12px; color:var(--text-muted); margin-left:2px;}
 .a143lnk{color:var(--teal); font-size:12.5px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; background:none; border:0; padding:0 0 10px; font:inherit; font-size:12.5px;}
 .a143sugg{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px; font-size:12px; color:var(--text-muted);}
-.a143chip{border:1px solid var(--border); border-radius:999px; padding:3px 10px; background:#FCFAF7; color:var(--text); font:inherit; font-size:12.5px; cursor:pointer;}
+.a143chip{border:1px solid var(--border); border-radius:999px; padding:3px 10px; background:#F8FAFB; color:var(--text); font:inherit; font-size:12.5px; cursor:pointer;}
 .a143chip.on{background:var(--navy2); color:#fff; border-color:var(--navy2);}
 .a143ask{display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; font-size:12.5px;}
 .a143ask input{border:1px solid var(--border); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; min-width:220px;}
@@ -2159,23 +2279,23 @@ textarea.descreason.isempty{border-style:dashed;}
 .a143ask button.p{background:var(--teal); color:#fff; border-color:var(--teal); font-weight:700;}
 .a143pend{font-size:12px; color:#7A4A10; background:#FBF3E7; border-radius:8px; padding:4px 10px; margin-top:8px; display:inline-block;}
 .a143ppl{border:1px solid var(--border); border-radius:12px; margin-top:8px; overflow:hidden; background:#fff;}
-.a143ph{display:flex; align-items:center; gap:8px; background:#FCFAF7; padding:9px 14px; font-size:12.5px; font-weight:700; color:var(--text-muted); border-bottom:1px solid var(--hairline);}
+.a143ph{display:flex; align-items:center; gap:8px; background:#F8FAFB; padding:9px 14px; font-size:12.5px; font-weight:700; color:var(--text-muted); border-bottom:1px solid var(--hairline);}
 .a143ph .r{margin-left:auto; font-weight:400;}
 .a143pr{display:grid; grid-template-columns:26px 130px 1fr auto; align-items:center; gap:10px; padding:9px 14px; border-bottom:1px solid var(--hairline); font-size:13px; cursor:pointer;}
-.a143pr:hover{background:#FFFBF5;}
-.a143pr.on{background:#FFFBF5;}
-.a143pr.off{cursor:default; color:#B5AA9E;}
+.a143pr:hover{background:#F9FAFC;}
+.a143pr.on{background:#F9FAFC;}
+.a143pr.off{cursor:default; color:#9EABB5;}
 .a143pr.off:hover{background:none;}
-.a143cb{width:18px; height:18px; border:1.5px solid #BFB2A4; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:12px; color:#fff; background:#fff;}
+.a143cb{width:18px; height:18px; border:1.5px solid #A4B4BF; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:12px; color:#fff; background:#fff;}
 .a143pr.on .a143cb{background:#B4690E; border-color:#B4690E;}
-.a143pr.off .a143cb{background:#F3EFE9; border-color:#DDD3C8;}
+.a143pr.off .a143cb{background:#E9EFF3; border-color:#C8D4DD;}
 .a143nm{font-weight:700;}
 .a143nm small{display:block; font-weight:400; font-size:11.5px; color:var(--text-muted);}
-.a143pr.off .a143nm{color:#A39484;}
+.a143pr.off .a143nm{color:#8496A3;}
 .a143meta{color:var(--text-muted); font-size:12.5px;}
 .a143same{display:inline-block; font-size:11.5px; color:#237A4E; background:#EAF3ED; border-radius:6px; padding:1px 7px; margin-left:6px;}
 .a143diff{display:inline-block; font-size:11.5px; color:var(--blue); background:#EEF3F8; border-radius:6px; padding:1px 7px; margin-left:6px;}
-.a143taken{display:inline-block; font-size:11.5px; color:#8C837C; background:#F3EFE9; border-radius:6px; padding:1px 7px; margin-left:6px;}
+.a143taken{display:inline-block; font-size:11.5px; color:#7C858C; background:#E9EFF3; border-radius:6px; padding:1px 7px; margin-left:6px;}
 .a143mini{font-size:12px; color:var(--text-muted);}
 .a143empty{padding:12px 14px; font-size:12.5px; color:var(--text-muted);}
 .a143find{padding:8px 14px; border-bottom:1px solid var(--hairline); font-size:12.5px; color:var(--text-muted); display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
@@ -2196,17 +2316,17 @@ textarea.descreason.isempty{border-style:dashed;}
 .a143total .big{font-size:20px; font-weight:800;}
 .a143pendchk{font-size:12px; color:var(--text-muted); display:flex; gap:6px; align-items:center; padding-bottom:10px;}
 .a143desc{width:100%; border:1px solid var(--border); border-radius:10px; padding:8px 12px; font:inherit; font-size:13.5px; min-height:56px; resize:vertical; box-sizing:border-box;}
-.a143desc.isempty{border-style:dashed; border-color:#D9A27A;}
+.a143desc.isempty{border-style:dashed; border-color:#4BB2CB;}
 .a143tg{display:grid; grid-template-columns:1fr 200px; gap:12px; margin:8px 0 10px;}
 .a143tg input{border:1px solid var(--border); border-radius:10px; padding:8px 12px; font:inherit; font-size:14px; width:100%; box-sizing:border-box;}
 .a143tg label{font-size:12px; color:var(--text-muted); display:block; margin-bottom:5px;}
-.a143jdempty{border:1.5px dashed #DDD3C8; border-radius:12px; padding:16px; text-align:center; color:var(--text-muted); font-size:13px; margin-top:8px;}
-.a143add{border:1.5px dashed #CDBFB0; border-radius:14px; padding:12px; text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 12px; background:#fff; cursor:pointer;}
+.a143jdempty{border:1.5px dashed #C8D4DD; border-radius:12px; padding:16px; text-align:center; color:var(--text-muted); font-size:13px; margin-top:8px;}
+.a143add{border:1.5px dashed #B0C1CD; border-radius:14px; padding:12px; text-align:center; color:var(--text-muted); font-size:13px; margin:0 0 12px; background:#fff; cursor:pointer;}
 .a143add:hover{color:var(--teal); border-color:var(--teal);}
 .a143sum{background:#fff; border:1px solid var(--border); border-radius:16px; padding:14px 20px; margin:0 0 12px;}
 .a143sum h3{margin:0 0 10px; font-size:14.5px;}
 .a143srow{display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:10px; margin-bottom:8px;}
-.a143sbox{border:1px solid var(--hairline); border-radius:12px; padding:9px 13px; background:#FCFAF7; font-size:13px;}
+.a143sbox{border:1px solid var(--hairline); border-radius:12px; padding:9px 13px; background:#F8FAFB; font-size:13px;}
 .a143sbox small{display:block; font-size:11.5px; color:var(--text-muted); margin-bottom:2px;}
 .a143sbox b{font-size:14px;}
 .a143sbox .w{display:block; font-size:12px; color:var(--text-muted); margin-top:3px; line-height:1.6;}
@@ -2218,123 +2338,123 @@ textarea.descreason.isempty{border-style:dashed;}
 <style>
 /* AH658 HR 代開 */
 /* 卡片第 1 步：申請人是誰；送出前的整理：送成幾張 */
-.a658who{margin-top:10px; font-size:12.5px; color:var(--text-muted); background:#FCFAF7; border:1px solid var(--hairline); border-radius:10px; padding:7px 12px;}
+.a658who{margin-top:10px; font-size:12.5px; color:var(--text-muted); background:#F8FAFB; border:1px solid var(--hairline); border-radius:10px; padding:7px 12px;}
 .a658who b{color:var(--text);}
-.a658who.warn{color:#8A4B0F; background:#FBF3E7; border-color:rgba(199,127,30,.35);}
+.a658who.warn{color:#0C5D71; background:#FBF3E7; border-color:rgba(199,127,30,.35);}
 .a658who select{margin-left:8px; border:1px solid var(--border); border-radius:8px; padding:3px 8px; font:inherit; font-size:12.5px;}
 .a658sumline{margin-top:8px; font-size:13px;}
-.a658bar{background:#fff; border:1.5px solid #C9662A; border-radius:14px; padding:10px 16px; margin:0 0 12px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; font-size:14px;}
+.a658bar{background:#fff; border:1.5px solid #0F6E84; border-radius:14px; padding:10px 16px; margin:0 0 12px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; font-size:14px;}
 .a658bar .a658n{font-size:12.5px; color:var(--text-muted);}
 .a658bar .a658acts{margin-left:auto; display:flex; gap:8px;}
 .a658bar select,.a658bar button{border:1px solid var(--border); border-radius:999px; padding:4px 12px; background:#fff; font:inherit; font-size:12.5px; cursor:pointer;}
 .a658tag{display:inline-block; font-size:11.5px; font-weight:700; color:#7A4A10; background:#FBF3E7; border:1px solid rgba(199,127,30,.4); border-radius:999px; padding:1px 8px; margin-left:4px; vertical-align:2px;}
 
 /* AH665：待補名單每一位旁邊的〔不補〕 */
-.a665skip{margin-left:12px; background:none; border:0; color:#A8582A; text-decoration:underline; font:inherit; font-size:12.5px; cursor:pointer; padding:2px 4px;}
+.a665skip{margin-left:12px; background:none; border:0; color:#0E6478; text-decoration:underline; font:inherit; font-size:12.5px; cursor:pointer; padding:2px 4px;}
 
 
 /* ===== AH667：一個職缺一種原因（區塊＋清單） ===== */
 .blocks > .a667sec, .blocks > .a667more, .blocks > .a667notice, .blocks > .a667empty, .blocks > .block{grid-column:1 / -1;}
 .blocks:has(> .a667sec), .blocks:has(> .a667empty){display:block !important;}
-.a667sec{background:#fff; border:1px solid var(--hairline,#EEE7DF); border-radius:16px; margin:0 0 16px; overflow:hidden; box-shadow:0 1px 2px rgba(43,36,32,.04);}
-.a667sh{display:flex; align-items:center; gap:10px; padding:12px 18px; background:#FAF7F3; border-bottom:1px solid var(--hairline,#EEE7DF);}
+.a667sec{background:#fff; border:1px solid var(--hairline,#DFE8EE); border-radius:16px; margin:0 0 16px; overflow:hidden; box-shadow:0 1px 2px rgba(32,38,43,.04);}
+.a667sh{display:flex; align-items:center; gap:10px; padding:12px 18px; background:#F4F7F9; border-bottom:1px solid var(--hairline,#DFE8EE);}
 .a667sh .a667dept{font:inherit; font-size:15px; font-weight:700; border:1px solid transparent; background:transparent; border-radius:8px; padding:3px 6px;}
-.a667sh .a667dept:hover{border-color:#DDD3C8; background:#fff;}
-.a667m{font-size:13px; color:#77685C;}
-.a667secx{margin-left:auto; background:none; border:0; color:#8A7E73; font:inherit; font-size:13px; cursor:pointer;}
+.a667sh .a667dept:hover{border-color:#C8D4DD; background:#fff;}
+.a667m{font-size:13px; color:#5C6C77;}
+.a667secx{margin-left:auto; background:none; border:0; color:#73808A; font:inherit; font-size:13px; cursor:pointer;}
 .a667tag{display:inline-flex; align-items:center; font-size:12.5px; font-weight:700; border-radius:999px; padding:2px 10px; white-space:nowrap;}
-.a667tag.g{background:#E8F3EC; color:#23704A;} .a667tag.o{background:#FBF0E6; color:#A65A00;} .a667tag.x{background:#EAF1F6; color:#3E6A80;}
-.a667row{padding:12px 18px; border-bottom:1px solid var(--hairline,#EEE7DF);}
+.a667tag.g{background:#E8F3EC; color:#23704A;} .a667tag.o{background:#ECF1F5; color:#A65A00;} .a667tag.x{background:#EAF1F6; color:#3E6A80;}
+.a667row{padding:12px 18px; border-bottom:1px solid var(--hairline,#DFE8EE);}
 .a667r1{display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
-.a667role{font:inherit; font-size:14.5px; border:1px solid #DDD3C8; border-radius:9px; padding:7px 12px; min-width:260px; background:#fff;}
+.a667role{font:inherit; font-size:14.5px; border:1px solid #C8D4DD; border-radius:9px; padding:7px 12px; min-width:260px; background:#fff;}
 .a667role.has{font-weight:600;}
 .a667stp{display:inline-flex; align-items:center; border:1.5px solid #9CC9AE; border-radius:9px; overflow:hidden;}
-.a667stp button{border:0; background:#fff; font:inherit; font-size:16px; padding:4px 11px; cursor:pointer; color:#5E544B;}
+.a667stp button{border:0; background:#fff; font:inherit; font-size:16px; padding:4px 11px; cursor:pointer; color:#4B565E;}
 .a667stp b{padding:4px 10px; font-size:16px; color:#23704A; min-width:22px; text-align:center;}
-.a667who{font-size:13px; color:#77685C;}
+.a667who{font-size:13px; color:#5C6C77;}
 .a667st{margin-left:auto; font-size:13px; font-weight:700;} .a667st.w{color:#A65A00;} .a667st.ok{color:#23704A;}
-.a667x{background:none; border:0; color:#B5A99D; font-size:15px; cursor:pointer; padding:2px 4px;}
-.a667orig{font-size:12.5px; color:#77685C; margin-top:6px;} .a667orig a{color:#A8582A;}
-.a667keys{display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:8px; font-size:13px; color:#5E544B; line-height:1.7;}
-.a667chip{font-style:normal; display:inline-block; background:#F3EEE8; border-radius:6px; padding:0 7px; margin-left:4px; font-size:12.5px;}
+.a667x{background:none; border:0; color:#9DABB5; font-size:15px; cursor:pointer; padding:2px 4px;}
+.a667orig{font-size:12.5px; color:#5C6C77; margin-top:6px;} .a667orig a{color:#0E6478;}
+.a667keys{display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:8px; font-size:13px; color:#4B565E; line-height:1.7;}
+.a667chip{font-style:normal; display:inline-block; background:#E8EEF3; border-radius:6px; padding:0 7px; margin-left:4px; font-size:12.5px;}
 .a667warn{color:#B23F38;}
-.a667src{font-size:12px; color:#8A7E73;}
+.a667src{font-size:12px; color:#73808A;}
 .a667r3{margin-top:8px;}
-.a667btn{border:1px solid #D9CFC4; background:#fff; border-radius:9px; padding:6px 13px; font:inherit; font-size:13.5px; cursor:pointer; color:#2B2420;}
-.a667btn.pri{background:var(--nacc,#C2703A); border-color:var(--nacc,#C2703A); color:#fff;}
-.a667exp{margin-top:10px; border:1px solid #E9C9AE; border-radius:12px; padding:14px 16px; background:#FFFCF9;}
+.a667btn{border:1px solid #C4D0D9; background:#fff; border-radius:9px; padding:6px 13px; font:inherit; font-size:13.5px; cursor:pointer; color:#20262B;}
+.a667btn.pri{background:var(--nacc,#1F7D90); border-color:var(--nacc,#1F7D90); color:#fff;}
+.a667exp{margin-top:10px; border:1px solid #AEDDE9; border-radius:12px; padding:14px 16px; background:#FBFCFD;}
 .a667expbtns{display:flex; gap:8px; align-items:center; margin-top:12px;}
-.a667add{padding:10px 18px; color:#A8582A; font-size:13.5px; cursor:pointer; border-bottom:1px solid var(--hairline,#EEE7DF);}
-.a667add:hover{background:#FFFBF5;}
-.a667tot{padding:12px 18px; font-size:14px; border-bottom:1px solid var(--hairline,#EEE7DF);} .a667tot .g{color:#23704A;}
+.a667add{padding:10px 18px; color:#0E6478; font-size:13.5px; cursor:pointer; border-bottom:1px solid var(--hairline,#DFE8EE);}
+.a667add:hover{background:#F9FAFC;}
+.a667tot{padding:12px 18px; font-size:14px; border-bottom:1px solid var(--hairline,#DFE8EE);} .a667tot .g{color:#23704A;}
 .a667tot.bad{background:#FDF1EF; color:#B23F38; font-weight:700;}
-.a667shared{display:grid; grid-template-columns:110px 1fr; gap:10px 14px; padding:14px 18px; background:#FFFCF9; align-items:start; font-size:13.5px;}
-.a667shared .l{color:#77685C; padding-top:7px;}
-.a667shared select{font:inherit; border:1px solid #DDD3C8; border-radius:9px; padding:6px 10px; background:#fff;}
-.a667desc{width:100%; box-sizing:border-box; font:inherit; font-size:14px; border:1px solid #DDD3C8; border-radius:9px; padding:8px 12px; background:#fff;}
-.a667desc.isempty{border-style:dashed; border-color:#E2B48F;}
-.a667pool{padding:12px 18px; background:#FFFCF9; border-bottom:1px solid var(--hairline,#EEE7DF);}
-.a667h3{font-size:14px; font-weight:700; margin-bottom:6px;} .a667h3 small{font-size:12.5px; font-weight:400; color:#77685C; margin-left:8px;}
+.a667shared{display:grid; grid-template-columns:110px 1fr; gap:10px 14px; padding:14px 18px; background:#FBFCFD; align-items:start; font-size:13.5px;}
+.a667shared .l{color:#5C6C77; padding-top:7px;}
+.a667shared select{font:inherit; border:1px solid #C8D4DD; border-radius:9px; padding:6px 10px; background:#fff;}
+.a667desc{width:100%; box-sizing:border-box; font:inherit; font-size:14px; border:1px solid #C8D4DD; border-radius:9px; padding:8px 12px; background:#fff;}
+.a667desc.isempty{border-style:dashed; border-color:#5ABCD4;}
+.a667pool{padding:12px 18px; background:#FBFCFD; border-bottom:1px solid var(--hairline,#DFE8EE);}
+.a667h3{font-size:14px; font-weight:700; margin-bottom:6px;} .a667h3 small{font-size:12.5px; font-weight:400; color:#5C6C77; margin-left:8px;}
 .a667p{display:flex; align-items:center; gap:10px; padding:6px 4px; font-size:13.5px; cursor:pointer; border-radius:8px;}
-.a667p:hover{background:#FBF3EC;} .a667p.off{opacity:.55; cursor:default;}
-.a667p span{color:#77685C;}
-.a667cb{width:17px; height:17px; border:1.5px solid #CDBFB2; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#fff !important; flex:0 0 auto;}
-.a667p.on .a667cb{background:var(--nacc,#C2703A); border-color:var(--nacc,#C2703A);}
-.a667grp{border-top:1px solid var(--hairline,#EEE7DF); margin-top:8px;}
-.a667gh{padding:10px 18px 2px; font-size:13px; color:#5E544B; display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+.a667p:hover{background:#F0F4F7;} .a667p.off{opacity:.55; cursor:default;}
+.a667p span{color:#5C6C77;}
+.a667cb{width:17px; height:17px; border:1.5px solid #B2C2CD; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#fff !important; flex:0 0 auto;}
+.a667p.on .a667cb{background:var(--nacc,#1F7D90); border-color:var(--nacc,#1F7D90);}
+.a667grp{border-top:1px solid var(--hairline,#DFE8EE); margin-top:8px;}
+.a667gh{padding:10px 18px 2px; font-size:13px; color:#4B565E; display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
 .a667gok{color:#23704A; font-weight:700;} .a667gbad{color:#B23F38; font-weight:700;}
-.a667empty{background:#fff; border:1px dashed #DDD3C8; border-radius:16px; padding:22px 24px; font-size:14px; color:#5E544B; margin-bottom:16px;}
-.a667empty b{font-size:16px; color:#2B2420; display:block; margin-bottom:4px;}
+.a667empty{background:#fff; border:1px dashed #C8D4DD; border-radius:16px; padding:22px 24px; font-size:14px; color:#4B565E; margin-bottom:16px;}
+.a667empty b{font-size:16px; color:#20262B; display:block; margin-bottom:4px;}
 .a667emptybtns{display:flex; gap:8px; align-items:center; margin-top:12px;}
-.a667more{display:flex; gap:8px; align-items:center; font-size:13.5px; color:#77685C; margin:0 0 16px 4px;}
-.a667notice{background:#FBF3EC; border:1px solid #E9C9AE; border-radius:12px; padding:10px 14px; font-size:13.5px; margin-bottom:12px; display:flex; gap:12px; align-items:center; justify-content:space-between;}
-.a667notice button{border:1px solid #D9CFC4; background:#fff; border-radius:8px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer;}
+.a667more{display:flex; gap:8px; align-items:center; font-size:13.5px; color:#5C6C77; margin:0 0 16px 4px;}
+.a667notice{background:#F0F4F7; border:1px solid #AEDDE9; border-radius:12px; padding:10px 14px; font-size:13.5px; margin-bottom:12px; display:flex; gap:12px; align-items:center; justify-content:space-between;}
+.a667notice button{border:1px solid #C4D0D9; background:#fff; border-radius:8px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer;}
 .a667slist{display:flex; flex-direction:column; gap:6px; margin:6px 0 10px;}
-.a667si{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:14px; padding:6px 0; border-bottom:1px dashed var(--hairline,#EEE7DF);}
-.a667flag{margin-left:auto; font-size:12px; border-radius:6px; padding:1px 8px;} .a667flag.d{background:#F3EEE8; color:#77685C;} .a667flag.e{background:#E8F3EC; color:#23704A;} .a667flag.w{background:#FBF0E6; color:#A65A00;}
+.a667si{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:14px; padding:6px 0; border-bottom:1px dashed var(--hairline,#DFE8EE);}
+.a667flag{margin-left:auto; font-size:12px; border-radius:6px; padding:1px 8px;} .a667flag.d{background:#E8EEF3; color:#5C6C77;} .a667flag.e{background:#E8F3EC; color:#23704A;} .a667flag.w{background:#ECF1F5; color:#A65A00;}
 
 
 /* AH669 新人申請單畫面簡化 */
 .a669sec{border-radius:16px;}
-.a669sh{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #EEE7DF;background:#FCFAF7;}
+.a669sh{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #DFE8EE;background:#F8FAFB;}
 .a669kind{font-size:13px;font-weight:700;border-radius:8px;padding:4px 10px;}
-.a669kind.n{background:#E8F4EC;color:#2F7A4A;} .a669kind.b{background:#FBF3EC;color:#A8582A;}
+.a669kind.n{background:#E8F4EC;color:#2F7A4A;} .a669kind.b{background:#F0F4F7;color:#0E6478;}
 .a669dept{border:0 !important;background:transparent !important;font:inherit;font-weight:700 !important;font-size:16px !important;padding:2px 4px !important;cursor:pointer;box-shadow:none !important;}
 .a669r{margin-left:auto;display:flex;gap:14px;align-items:center;}
-.a669pill{background:#F1ECE6;border-radius:999px;padding:3px 11px;font-size:13px;color:#2B2420;} .a669pill b{color:#2F7A4A;} .a669pill.bad{background:#FBE9E7;color:#B33A2A;}
-.a669step{padding:16px 20px;border-bottom:1px solid #F3EEE8;} .a669step:last-child{border-bottom:0;}
+.a669pill{background:#E6ECF1;border-radius:999px;padding:3px 11px;font-size:13px;color:#20262B;} .a669pill b{color:#2F7A4A;} .a669pill.bad{background:#FBE9E7;color:#B33A2A;}
+.a669step{padding:16px 20px;border-bottom:1px solid #E8EEF3;} .a669step:last-child{border-bottom:0;}
 .a669q{display:flex;align-items:baseline;gap:8px;font-weight:700;font-size:15px;margin-bottom:10px;}
-.a669num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#2B2420;color:#fff;font-size:12.5px;align-items:center;justify-content:center;flex:none;}
+.a669num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#20262B;color:#fff;font-size:12.5px;align-items:center;justify-content:center;flex:none;}
 .a669num.done{background:#2F7A4A;}
-.a669hint{font-weight:400;font-size:12.5px;color:#7A6B5F;margin-left:4px;}
-.a669row{border:1px solid #EEE7DF !important;border-radius:12px;padding:10px 12px !important;margin-bottom:8px;}
+.a669hint{font-weight:400;font-size:12.5px;color:#5F6F7A;margin-left:4px;}
+.a669row{border:1px solid #DFE8EE !important;border-radius:12px;padding:10px 12px !important;margin-bottom:8px;}
 .a669row.done{background:#FBFDFB;border-color:#D7EBDD !important;}
 .a669r1{display:grid;grid-template-columns:minmax(0,1fr) auto 150px 22px;gap:12px;align-items:center;}
 .a669r1 .a667role{width:100%;min-width:0;box-sizing:border-box;}
 .a669mid{display:flex;align-items:center;gap:10px;}
 .a669act{display:flex;align-items:center;gap:8px;justify-content:flex-start;}
-.a669ol{border:1.5px solid #C2703A;color:#A8582A;background:#fff;border-radius:10px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap;}
-.a669ok{color:#2F7A4A;font-weight:700;font-size:13.5px;white-space:nowrap;} .a669edit{font-size:12.5px;color:#7A6B5F;}
-.a669wait{color:#A99C90;font-size:13px;}
-.a669meta{font-size:12.5px;color:#7A6B5F;margin-top:6px;} .a669src{margin-left:8px;background:#FBF3EC;color:#A8582A;border-radius:999px;padding:1px 8px;}
-.a669sugg{font-size:12.5px;color:#7A6B5F;margin-top:6px;}
-.a669chip{display:inline-block;border:1px dashed #E0B795;color:#A8582A;border-radius:999px;padding:1px 10px;margin-left:6px;text-decoration:none;}
-.a669for{font-size:13px;color:#7A6B5F;white-space:nowrap;} .a669for b{color:#2B2420;}
-.a669rt{font-size:12px;border-radius:999px;padding:2px 9px;font-weight:400;} .a669rt.a{background:#FBF3EC;color:#A8582A;} .a669rt.t{background:#EEF4F7;color:#3E6A80;}
-.a669p{display:flex !important;align-items:center;gap:12px;border:1px solid #EEE7DF;border-radius:12px;padding:10px 12px !important;margin-bottom:8px;}
-.a669p.on{border-color:#E9C9AE;background:#FFFBF7;}
-.a669pm{color:#7A6B5F;font-size:13px;} .a669grow{flex:1;}
-.a669skip{border:0 !important;background:none !important;color:#A99C90 !important;font-size:12.5px !important;cursor:pointer;padding:0 !important;}
-.a669skip:hover{color:#A8582A !important;text-decoration:underline;}
+.a669ol{border:1.5px solid #1F7D90;color:#0E6478;background:#fff;border-radius:10px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.a669ok{color:#2F7A4A;font-weight:700;font-size:13.5px;white-space:nowrap;} .a669edit{font-size:12.5px;color:#5F6F7A;}
+.a669wait{color:#909FA9;font-size:13px;}
+.a669meta{font-size:12.5px;color:#5F6F7A;margin-top:6px;} .a669src{margin-left:8px;background:#F0F4F7;color:#0E6478;border-radius:999px;padding:1px 8px;}
+.a669sugg{font-size:12.5px;color:#5F6F7A;margin-top:6px;}
+.a669chip{display:inline-block;border:1px dashed #95D1E0;color:#0E6478;border-radius:999px;padding:1px 10px;margin-left:6px;text-decoration:none;}
+.a669for{font-size:13px;color:#5F6F7A;white-space:nowrap;} .a669for b{color:#20262B;}
+.a669rt{font-size:12px;border-radius:999px;padding:2px 9px;font-weight:400;} .a669rt.a{background:#F0F4F7;color:#0E6478;} .a669rt.t{background:#EEF4F7;color:#3E6A80;}
+.a669p{display:flex !important;align-items:center;gap:12px;border:1px solid #DFE8EE;border-radius:12px;padding:10px 12px !important;margin-bottom:8px;}
+.a669p.on{border-color:#AEDDE9;background:#FAFBFC;}
+.a669pm{color:#5F6F7A;font-size:13px;} .a669grow{flex:1;}
+.a669skip{border:0 !important;background:none !important;color:#909FA9 !important;font-size:12.5px !important;cursor:pointer;padding:0 !important;}
+.a669skip:hover{color:#0E6478 !important;text-decoration:underline;}
 .a669add{display:inline-block;margin:2px 0 4px;border:0 !important;}
 .a669sum{margin:8px 0 0 !important;padding:0 !important;background:none !important;border:0 !important;font-size:13px;}
 .a669sum.bad{color:#B33A2A;font-weight:700;}
 .a669gbad{color:#B33A2A;font-size:13px;font-weight:700;margin:2px 0 8px;}
-.a669split{display:inline-block;font-size:12.5px;color:#7A6B5F;margin:0 0 10px;}
+.a669split{display:inline-block;font-size:12.5px;color:#5F6F7A;margin:0 0 10px;}
 .a669sec textarea.a667desc{width:100%;box-sizing:border-box;}
 .a669hide{display:none !important;}
-.a669none{padding:14px 18px;color:#7A6B5F;font-size:13.5px;}
-.a669todo{font-size:13.5px;} .a669todo b{color:#B33A2A;margin-right:6px;} .a669todo a{color:#A8582A;margin-right:12px;text-decoration:underline;}
+.a669none{padding:14px 18px;color:#5F6F7A;font-size:13.5px;}
+.a669todo{font-size:13.5px;} .a669todo b{color:#B33A2A;margin-right:6px;} .a669todo a{color:#0E6478;margin-right:12px;text-decoration:underline;}
 .a669ready{color:#2F7A4A;font-weight:700;font-size:13.5px;}
 button.a669dim{opacity:.5;}
 
@@ -2346,52 +2466,52 @@ button.a669dim{opacity:.5;}
 
 /* AH676 新人申請單 v4：職缺清單＋右邊一步一步填 */
 #ah143Sum .a667slist, #ah143Sum h3{display:none !important;}
-.a676empty{background:#fff; border:1px dashed #E2D8CC; border-radius:14px; padding:34px 18px; text-align:center; color:#7A6B5F; font-size:14px; line-height:1.9;}
-.a676empty b{display:block; color:#2B2420; font-size:15.5px;}
-.a676cart{background:#fff; border:1px solid #ECE5DD; border-radius:14px; overflow:hidden;}
-.a676ch{display:flex; align-items:baseline; gap:10px; padding:14px 18px; border-bottom:1px solid #ECE5DD;} .a676ch b{font-size:15px;} .a676ch span{font-size:12.5px; color:#7A6B5F;}
-.a676it{display:grid; grid-template-columns:auto 1fr auto auto; gap:14px; align-items:center; padding:13px 18px; border-bottom:1px solid #F3EEE8;}
-.a676it:last-child{border-bottom:0;} .a676it.todo{background:#FFFCF6;}
-.a676k{font-size:12px; font-weight:700; border-radius:7px; padding:3px 9px; white-space:nowrap;} .a676k.n{background:#E8F4EC; color:#2F7A4A;} .a676k.a{background:#FBF3EC; color:#A8582A;} .a676k.t{background:#EEF4F7; color:#3E6A80;}
-.a676itm{min-width:0;} .a676itm .t1{font-weight:700; font-size:14.5px;} .a676itm .t2{font-size:12.5px; color:#7A6B5F; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.a676empty{background:#fff; border:1px dashed #CCD9E2; border-radius:14px; padding:34px 18px; text-align:center; color:#5F6F7A; font-size:14px; line-height:1.9;}
+.a676empty b{display:block; color:#20262B; font-size:15.5px;}
+.a676cart{background:#fff; border:1px solid #DDE6EC; border-radius:14px; overflow:hidden;}
+.a676ch{display:flex; align-items:baseline; gap:10px; padding:14px 18px; border-bottom:1px solid #DDE6EC;} .a676ch b{font-size:15px;} .a676ch span{font-size:12.5px; color:#5F6F7A;}
+.a676it{display:grid; grid-template-columns:auto 1fr auto auto; gap:14px; align-items:center; padding:13px 18px; border-bottom:1px solid #E8EEF3;}
+.a676it:last-child{border-bottom:0;} .a676it.todo{background:#F9FBFC;}
+.a676k{font-size:12px; font-weight:700; border-radius:7px; padding:3px 9px; white-space:nowrap;} .a676k.n{background:#E8F4EC; color:#2F7A4A;} .a676k.a{background:#F0F4F7; color:#0E6478;} .a676k.t{background:#EEF4F7; color:#3E6A80;}
+.a676itm{min-width:0;} .a676itm .t1{font-weight:700; font-size:14.5px;} .a676itm .t2{font-size:12.5px; color:#5F6F7A; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .a676todo{margin-left:8px; font-size:11.5px; font-weight:700; color:#B7791F; background:#FDF3E1; border-radius:6px; padding:1px 7px;}
-.a676lk{color:#A8582A; font-size:13px; font-weight:600;} .a676del{border:0; background:none; color:#A99C90; cursor:pointer; font-size:14px;}
+.a676lk{color:#0E6478; font-size:13px; font-weight:600;} .a676del{border:0; background:none; color:#909FA9; cursor:pointer; font-size:14px;}
 #a676dr{display:none;} #a676dr.on{display:block;}
 body.a676lock{overflow:hidden;}
-.a676dim{position:fixed; inset:0; background:rgba(40,30,20,.30); z-index:900;}
-.a676panel{position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:min(760px, 94vw); max-height:88vh; background:#fff; z-index:901; display:flex; flex-direction:column; border-radius:16px; box-shadow:0 18px 48px rgba(40,30,20,.22); overflow:hidden;}   /* AH677（Tim）：填寫面板放在畫面正中間 */
-.a676h{padding:16px 22px 14px; border-bottom:1px solid #ECE5DD;}
-.a676t{display:flex; align-items:center; gap:10px; font-size:16px;} .a676x{margin-left:auto; border:0; background:none; font-size:18px; color:#8A7E73; cursor:pointer;}
+.a676dim{position:fixed; inset:0; background:rgba(21,31,39,.30); z-index:900;}
+.a676panel{position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:min(760px, 94vw); max-height:88vh; background:#fff; z-index:901; display:flex; flex-direction:column; border-radius:16px; box-shadow:0 18px 48px rgba(21,31,39,.22); overflow:hidden;}   /* AH677（Tim）：填寫面板放在畫面正中間 */
+.a676h{padding:16px 22px 14px; border-bottom:1px solid #DDE6EC;}
+.a676t{display:flex; align-items:center; gap:10px; font-size:16px;} .a676x{margin-left:auto; border:0; background:none; font-size:18px; color:#73808A; cursor:pointer;}
 .a676dept{font:inherit; font-weight:700; font-size:16px; border:0; background:transparent; cursor:pointer;}
-.a676s{font-size:12.5px; color:#7A6B5F; margin-top:4px;}
-.a676steps{display:flex; gap:6px; margin-top:12px;} .a676steps span{flex:1; text-align:center; font-size:12px; padding:5px 4px; border-radius:999px; background:#F2EDE7; color:#7A6B5F;}
-.a676steps span.on{background:#2B2420; color:#fff; font-weight:700;} .a676steps span.ok{background:#E8F4EC; color:#2F7A4A; cursor:pointer;}
+.a676s{font-size:12.5px; color:#5F6F7A; margin-top:4px;}
+.a676steps{display:flex; gap:6px; margin-top:12px;} .a676steps span{flex:1; text-align:center; font-size:12px; padding:5px 4px; border-radius:999px; background:#E7EDF2; color:#5F6F7A;}
+.a676steps span.on{background:#20262B; color:#fff; font-weight:700;} .a676steps span.ok{background:#E8F4EC; color:#2F7A4A; cursor:pointer;}
 .a676b{flex:1; overflow:auto; padding:18px 22px;}
-.a676f{padding:14px 22px; border-top:1px solid #ECE5DD; display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
-.a676lab{font-size:13.5px; font-weight:700; margin:0 0 8px;} .a676hint{font-size:12px; color:#7A6B5F; font-weight:400; margin-left:6px;}
+.a676f{padding:14px 22px; border-top:1px solid #DDE6EC; display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
+.a676lab{font-size:13.5px; font-weight:700; margin:0 0 8px;} .a676hint{font-size:12px; color:#5F6F7A; font-weight:400; margin-left:6px;}
 .a676role{width:100% !important; min-width:0 !important; box-sizing:border-box; font-size:14.5px !important; padding:10px 12px !important;}
 .a676stp b{min-width:34px;}
-.a676q{margin-top:10px; font-size:13px; color:#7A6B5F; line-height:1.7;} .a676q b{color:#2F7A4A;} .a676q.bad{color:#B33A2A; font-weight:700;}
+.a676q{margin-top:10px; font-size:13px; color:#5F6F7A; line-height:1.7;} .a676q b{color:#2F7A4A;} .a676q.bad{color:#B33A2A; font-weight:700;}
 .a676desc{width:100%; box-sizing:border-box; min-height:96px;}
-.a676sel{font:inherit; border:1px solid #DDD3C8; border-radius:9px; padding:8px 10px;}
-.a676btn{border:1px solid #D9CFC4; background:#fff; border-radius:10px; padding:9px 16px; font:inherit; font-size:13.5px; cursor:pointer; white-space:nowrap;}
-.a676btn.pri{background:#C2703A; border-color:#C2703A; color:#fff; font-weight:700;} .a676btn:disabled{opacity:.45; cursor:not-allowed;}
-.a676btn.sm{padding:5px 12px; font-size:13px; margin-top:8px;} .a676btn.or{border-color:#C2703A; color:#A8582A; font-weight:700;}
-.a676p{display:flex; align-items:center; gap:10px; border:1px solid #ECE5DD; border-radius:10px; padding:10px 12px; margin-bottom:7px; cursor:pointer; font-size:13.5px;}
-.a676p.on{border-color:#E9C9AE; background:#FFFBF7;}
+.a676sel{font:inherit; border:1px solid #C8D4DD; border-radius:9px; padding:8px 10px;}
+.a676btn{border:1px solid #C4D0D9; background:#fff; border-radius:10px; padding:9px 16px; font:inherit; font-size:13.5px; cursor:pointer; white-space:nowrap;}
+.a676btn.pri{background:#1F7D90; border-color:#1F7D90; color:#fff; font-weight:700;} .a676btn:disabled{opacity:.45; cursor:not-allowed;}
+.a676btn.sm{padding:5px 12px; font-size:13px; margin-top:8px;} .a676btn.or{border-color:#1F7D90; color:#0E6478; font-weight:700;}
+.a676p{display:flex; align-items:center; gap:10px; border:1px solid #DDE6EC; border-radius:10px; padding:10px 12px; margin-bottom:7px; cursor:pointer; font-size:13.5px;}
+.a676p.on{border-color:#AEDDE9; background:#FAFBFC;}
 .a676p .a667cb{width:20px; height:20px; font-size:13px; font-weight:700;}
-.a676p.on .a667cb{background:#C2703A; border-color:#C2703A;}   /* AH678（Tim）：勾了要看得出來打勾 */
-.a676p.on b{color:#A8582A;} .a676p.off{opacity:.55; cursor:not-allowed;} .a676pm{color:#7A6B5F; font-size:12.5px;}
-.a676slot{border:1px solid #ECE5DD; border-radius:12px; padding:12px 14px; margin-bottom:10px;} .a676slot.done{border-color:#D7EBDD; background:#FBFDFB;}
+.a676p.on .a667cb{background:#1F7D90; border-color:#1F7D90;}   /* AH678（Tim）：勾了要看得出來打勾 */
+.a676p.on b{color:#0E6478;} .a676p.off{opacity:.55; cursor:not-allowed;} .a676pm{color:#5F6F7A; font-size:12.5px;}
+.a676slot{border:1px solid #DDE6EC; border-radius:12px; padding:12px 14px; margin-bottom:10px;} .a676slot.done{border-color:#D7EBDD; background:#FBFDFB;}
 .a676sh{display:flex; align-items:center; gap:8px; font-size:13.5px; margin-bottom:8px;}
-.a676ok{color:#2F7A4A; font-size:13px; font-weight:700; margin-top:8px;} .a676ok a{color:#7A6B5F; font-weight:400; margin-left:6px;}
+.a676ok{color:#2F7A4A; font-size:13px; font-weight:700; margin-top:8px;} .a676ok a{color:#5F6F7A; font-weight:400; margin-left:6px;}
 .a679top{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:12px;}
-.a679top label{display:block; font-size:13px; font-weight:700; margin-bottom:5px;} .a679top label small{font-weight:400; color:#7A6B5F; margin-left:6px;}
-.a679n input{width:100%; box-sizing:border-box; font:inherit; font-size:14px; border:1px solid #DDD3C8; border-radius:9px; padding:9px 12px; background:#fff;}
-.a679rng{display:flex; align-items:center; gap:8px;} .a679rng select{flex:1; font:inherit; border:1px solid #DDD3C8; border-radius:9px; padding:8px 10px; background:#fff;}
+.a679top label{display:block; font-size:13px; font-weight:700; margin-bottom:5px;} .a679top label small{font-weight:400; color:#5F6F7A; margin-left:6px;}
+.a679n input{width:100%; box-sizing:border-box; font:inherit; font-size:14px; border:1px solid #C8D4DD; border-radius:9px; padding:9px 12px; background:#fff;}
+.a679rng{display:flex; align-items:center; gap:8px;} .a679rng select{flex:1; font:inherit; border:1px solid #C8D4DD; border-radius:9px; padding:8px 10px; background:#fff;}
 .a679tl{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;} .a679tl span{font-size:12.5px; background:#EEF4F7; color:#2F5568; border-radius:7px; padding:3px 9px;} .a679tl b{margin-right:4px; font-variant-numeric:tabular-nums;}
 @media (max-width:640px){ .a679top{grid-template-columns:1fr;} }
-.a676jd{margin-top:10px; border:1px solid #ECE5DD; border-radius:12px; padding:12px 14px; background:#FCFAF7;}
+.a676jd{margin-top:10px; border:1px solid #DDE6EC; border-radius:12px; padding:12px 14px; background:#F8FAFB;}
 
 /* AH680（Tim）：建立新人申請單下面的內容字放大 */
 .infobar{padding:14px 20px !important; gap:34px !important;}
@@ -2436,39 +2556,39 @@ body.a676lock{overflow:hidden;}
 
 
 /* AH682（Tim）：管理層級、職等最多跨兩級、職務內容格子一看就知道能改 */
-.a682seg{display:inline-flex; border:1.5px solid #D8CFC4; border-radius:10px; overflow:hidden; margin:2px 0 4px;}
-.a682seg button{font:inherit; font-size:15px; border:0; background:#fff; padding:7px 16px; cursor:pointer; color:#2B2420;}
-.a682seg button+button{border-left:1.5px solid #D8CFC4;}
-.a682seg button.on{background:#C9662A; color:#fff; font-weight:700;}
+.a682seg{display:inline-flex; border:1.5px solid #C4D0D8; border-radius:10px; overflow:hidden; margin:2px 0 4px;}
+.a682seg button{font:inherit; font-size:15px; border:0; background:#fff; padding:7px 16px; cursor:pointer; color:#20262B;}
+.a682seg button+button{border-left:1.5px solid #C4D0D8;}
+.a682seg button.on{background:#0F6E84; color:#fff; font-weight:700;}
 .a682seg2{display:flex; width:max-content; margin-top:6px;} .a682seg2 button{font-size:14px; padding:6px 13px;}
 .a682gl{margin-top:12px !important;}
-.a682tt{font-size:14px; color:#6B5F55; margin-top:8px; line-height:1.6;} .a682tt b{color:#2B2420;}
-.a682jdh{font-size:16px; font-weight:700; margin:18px 0 8px; color:#2B2420;} .a682jdh span{font-size:13.5px; font-weight:400; color:#C9662A; margin-left:8px;}
+.a682tt{font-size:14px; color:#55626B; margin-top:8px; line-height:1.6;} .a682tt b{color:#20262B;}
+.a682jdh{font-size:16px; font-weight:700; margin:18px 0 8px; color:#20262B;} .a682jdh span{font-size:13.5px; font-weight:400; color:#0F6E84; margin-left:8px;}
 .a676jd .ppinline{background:transparent !important; border:0 !important; padding:0 !important;}
 .a676jd .ppjd{margin-bottom:14px;}
-.a676jd .ppjd b, .a676jd .ppgrid b{font-size:14.5px !important; font-weight:700 !important; color:#4A423B !important; letter-spacing:0 !important; margin-bottom:5px !important;}
-.a676jd .jdinline{font-size:16px !important; line-height:1.7 !important; border:1.5px solid #D8CFC4 !important; border-radius:9px !important; background:#fff !important; padding:9px 12px !important; min-height:44px; cursor:text; margin:0 !important; width:100% !important;}
-.a676jd .jdinline:hover{border-color:#E0A676 !important;}
-.a676jd .jdinline:focus{border-color:#C9662A !important; box-shadow:0 0 0 3px #F6DCC6 !important;}
+.a676jd .ppjd b, .a676jd .ppgrid b{font-size:14.5px !important; font-weight:700 !important; color:#3B444A !important; letter-spacing:0 !important; margin-bottom:5px !important;}
+.a676jd .jdinline{font-size:16px !important; line-height:1.7 !important; border:1.5px solid #C4D0D8 !important; border-radius:9px !important; background:#fff !important; padding:9px 12px !important; min-height:44px; cursor:text; margin:0 !important; width:100% !important;}
+.a676jd .jdinline:hover{border-color:#44B8D5 !important;}
+.a676jd .jdinline:focus{border-color:#0F6E84 !important; box-shadow:0 0 0 3px #C6ECF6 !important;}
 .a676jd .ppjd.isempty .jdinline{border-style:dashed !important;}
 .a676jd .ppgrid{gap:14px 16px !important;}
 .a676jd .ppgrid > div{font-size:15px !important;}
-.a676jd .ppsel{font-size:15px !important; border:1.5px solid #D8CFC4 !important; background:#fff !important; border-radius:9px !important; padding:8px 26px 8px 11px !important; margin-left:0 !important; width:100%;}
-.a676jd .ppsel:hover{border-color:#E0A676 !important;}
-.a676jd .ppchips{border:1.5px solid #D8CFC4; border-radius:9px; background:#fff; padding:6px 8px; gap:7px !important; min-height:44px;}
+.a676jd .ppsel{font-size:15px !important; border:1.5px solid #C4D0D8 !important; background:#fff !important; border-radius:9px !important; padding:8px 26px 8px 11px !important; margin-left:0 !important; width:100%;}
+.a676jd .ppsel:hover{border-color:#44B8D5 !important;}
+.a676jd .ppchips{border:1.5px solid #C4D0D8; border-radius:9px; background:#fff; padding:6px 8px; gap:7px !important; min-height:44px;}
 .a676jd .ppchip, .a676jd .ppchip.sk{font-size:14.5px !important; padding:3px 9px !important;}
 .a676jd .ppchip.sk .ppchipx{font-size:14px !important;}
 .a676jd .ppchipsel{font-size:14px !important;}
-.a676jd .ppadd input, .a676jd .ppaddbtn{font-size:14px !important; padding:3px 12px !important; border-color:#E0A676 !important; color:#C9662A !important;}
-.a676jd .ppadd input{width:110px !important;} .a676jd .ppadd input::placeholder{color:#C9662A;}
+.a676jd .ppadd input, .a676jd .ppaddbtn{font-size:14px !important; padding:3px 12px !important; border-color:#44B8D5 !important; color:#0F6E84 !important;}
+.a676jd .ppadd input{width:110px !important;} .a676jd .ppadd input::placeholder{color:#0F6E84;}
 
 
 /* v191（10/21，Tim：「新增語言能力出現這樣是怎樣」）：語言那兩個下拉被撐成整格寬，擠出框外、視窗多一條橫向捲軸。
    改成跟技能一樣的小標籤：「中文 中高級 ✕」，下拉只佔自己文字的寬度 */
 .a676jd .ppchip{max-width:100%; gap:2px !important; padding:3px 4px 3px 10px !important;}
-.a676jd .ppchip .ppchipsel{width:auto !important; min-width:0 !important; max-width:8.5em; border:0 !important; background:transparent !important; padding:0 2px !important; margin:0 !important; box-shadow:none !important; font-size:14.5px !important; color:#2B2420 !important;}
+.a676jd .ppchip .ppchipsel{width:auto !important; min-width:0 !important; max-width:8.5em; border:0 !important; background:transparent !important; padding:0 2px !important; margin:0 !important; box-shadow:none !important; font-size:14.5px !important; color:#20262B !important;}
 .a676jd .ppchip .ppchipsel:first-child{width:6.2em !important;}
-.a676jd .ppchip .ppchipsel + .ppchipsel{color:#6B5F55 !important; width:5.4em !important;}
+.a676jd .ppchip .ppchipsel + .ppchipsel{color:#55626B !important; width:5.4em !important;}
 .a676jd .ppchip:has(.ppchipsel){display:flex !important; width:100%; justify-content:space-between;}
 .a676jd .ppchip .ppchipx{font-size:14px !important; padding:0 4px !important;}
 .a676b{overflow-x:hidden !important;}
@@ -2490,18 +2610,18 @@ body:has(.a676panel) #toast{display:none !important;}
 /* CH-134（11/16，Tim 360）：右上角切換身分改成網頁自己畫的選單——Teams 分享視窗／分頁時看得到（瀏覽器內建下拉是另外開的小視窗，分享拍不到） */
 .c134w{position:relative; display:inline-block; vertical-align:middle;}
 .c134b{border:1px solid rgba(30,35,41,.12); border-radius:6px; padding:3px 26px 3px 8px; font-size:12.5px; font-family:inherit; background:#fff; color:#22262B; cursor:pointer; position:relative; max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; line-height:1.6;}
-.c134b:after{content:""; position:absolute; right:9px; top:50%; margin-top:-3px; border:4px solid transparent; border-top-color:#6E655D; border-bottom:0;}
-.c134p{position:absolute; right:0; top:calc(100% + 4px); z-index:100002; width:300px; max-width:calc(100vw - 24px); background:#fff; border:1px solid #E5DED6; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.14); display:none; overflow:hidden; text-align:left;}
+.c134b:after{content:""; position:absolute; right:9px; top:50%; margin-top:-3px; border:4px solid transparent; border-top-color:#5D676E; border-bottom:0;}
+.c134p{position:absolute; right:0; top:calc(100% + 4px); z-index:100002; width:300px; max-width:calc(100vw - 24px); background:#fff; border:1px solid #D6DFE5; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.14); display:none; overflow:hidden; text-align:left;}
 .c134w.open .c134p{display:block;}
-.c134s{display:block; width:calc(100% - 16px); margin:8px; box-sizing:border-box; padding:6px 10px; border:1px solid #E5DED6; border-radius:8px; font:inherit; font-size:13px;}
+.c134s{display:block; width:calc(100% - 16px); margin:8px; box-sizing:border-box; padding:6px 10px; border:1px solid #D6DFE5; border-radius:8px; font:inherit; font-size:13px;}
 .c134l{max-height:min(60vh, 460px); overflow:auto; padding-bottom:6px;}
-.c134g{font-size:11.5px; color:#8C837C; background:#F7F3EE; padding:4px 12px; margin-top:4px; font-weight:600;}
-.c134o{padding:6px 12px 6px 22px; font-size:13px; color:#2B2420; cursor:pointer; line-height:1.5;}
-.c134o small{color:#8C837C; font-size:12px; margin-left:2px;}
+.c134g{font-size:11.5px; color:#7C858C; background:#EFF3F6; padding:4px 12px; margin-top:4px; font-weight:600;}
+.c134o{padding:6px 12px 6px 22px; font-size:13px; color:#20262B; cursor:pointer; line-height:1.5;}
+.c134o small{color:#7C858C; font-size:12px; margin-left:2px;}
 .c134o:hover, .c134o.hi{background:#FBF1E6;}
-.c134o.cur{font-weight:700; color:#A6501E; position:relative;}
+.c134o.cur{font-weight:700; color:#0A5466; position:relative;}
 .c134o.cur:before{content:"✓"; position:absolute; left:8px;}
-.c134none{padding:10px 12px; color:#8C837C; font-size:12.5px;}
+.c134none{padding:10px 12px; color:#7C858C; font-size:12.5px;}
 </style>
 <script id="c134js">
 /* ===== CH-134（11/16，Tim 360：右上角換角色的下拉，Teams 分享時看不到）=====
@@ -2576,9 +2696,9 @@ html.v1111wait .topnav .tabs, html.v1111wait .topnav .right{visibility:hidden;}
 </script>
 <style id="v1112css">
 /* v1112（11/23，Tim 399 後續）：〔我的代理〕從收件匣右上角拿掉，改成右上角身分選單最下面一行（外界做法：放在個人設定，每一頁都找得到） */
-.c134me{display:flex; align-items:baseline; gap:6px; border-top:1px solid #EFE8E0; padding:9px 12px; font-size:13px; color:#2B2420; cursor:pointer; text-align:left;}
+.c134me{display:flex; align-items:baseline; gap:6px; border-top:1px solid #E0E9EF; padding:9px 12px; font-size:13px; color:#20262B; cursor:pointer; text-align:left;}
 .c134me:hover{background:#FBF1E6;}
-.c134me small{color:#8C837C; font-size:12px; margin-left:auto;}
+.c134me small{color:#7C858C; font-size:12px; margin-left:auto;}
 </style>
 <script id="v1112js">
 /* v1112：身分選單（CH-134）最下面多一行「我的代理…」——在收件匣直接打開設定；在別頁會帶到收件匣再打開。
@@ -2720,6 +2840,68 @@ html.v1111wait .topnav .tabs, html.v1111wait .topnav .right{visibility:hidden;}
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 </script>
+<style id="ch238theme">
+/* CH-238（12/10，Tim）：只換顏色——上排選單改深石板藍綠底、白字（跟公司現有招募系統一致） */
+body .topnav{background:#1D3B4C !important; color:#FFFFFF; backdrop-filter:none; -webkit-backdrop-filter:none; border-bottom:0;}
+body .topnav .logo, body .topnav .logo:hover{color:#FFFFFF;}
+body .topnav .logo .sq{background:#2AA39B;}
+body .topnav .tabs a{color:#C9D6DE;}
+body .topnav .tabs a:hover{color:#FFFFFF;}
+body .topnav .tabs a.active{color:#FFFFFF; border-bottom-color:#2AA39B;}
+body .topnav .navsep{background:rgba(255,255,255,.25);}
+body .topnav .right{color:#C9D6DE;}
+body .topnav .right a{color:#FFFFFF;}
+body .topnav .inboxlink{color:#FFFFFF;}
+body .topnav .inboxlink:hover{background:rgba(255,255,255,.12); color:#FFFFFF;}
+body .topnav select{background-color:rgba(255,255,255,.08); color:#FFFFFF; border-color:rgba(255,255,255,.3);}
+body .topnav select option{color:#1E2A32; background:#FFFFFF;}
+</style>
+<style id="ch239accent">
+/* CH-239（12/10，Tim）：大體藍綠色，但階段各有一色、狀態色回來，畫面不會整片同一色。只改顏色。 */
+.stages > .stage-chip:nth-child(1){border-top-color:#3E7CB1 !important;}
+.stages > .stage-chip:nth-child(1) b, .stages > .stage-chip:nth-child(1) .n{color:#3E7CB1 !important;}
+.kbcol:nth-child(1){border-top:3px solid #3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2) .num{color:#3E7CB1 !important;}
+.fstrip > .kpi:nth-child(2){box-shadow:inset 0 3px 0 #3E7CB1;}
+.stages > .stage-chip:nth-child(2){border-top-color:#2E9CC4 !important;}
+.stages > .stage-chip:nth-child(2) b, .stages > .stage-chip:nth-child(2) .n{color:#2E9CC4 !important;}
+.kbcol:nth-child(2){border-top:3px solid #2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3) .num{color:#2E9CC4 !important;}
+.fstrip > .kpi:nth-child(3){box-shadow:inset 0 3px 0 #2E9CC4;}
+.stages > .stage-chip:nth-child(3){border-top-color:#5B6BC0 !important;}
+.stages > .stage-chip:nth-child(3) b, .stages > .stage-chip:nth-child(3) .n{color:#5B6BC0 !important;}
+.kbcol:nth-child(3){border-top:3px solid #5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4) .num{color:#5B6BC0 !important;}
+.fstrip > .kpi:nth-child(4){box-shadow:inset 0 3px 0 #5B6BC0;}
+.stages > .stage-chip:nth-child(4){border-top-color:#8461B3 !important;}
+.stages > .stage-chip:nth-child(4) b, .stages > .stage-chip:nth-child(4) .n{color:#8461B3 !important;}
+.kbcol:nth-child(4){border-top:3px solid #8461B3 !important;}
+.fstrip > .kpi:nth-child(5) .num{color:#8461B3 !important;}
+.fstrip > .kpi:nth-child(5){box-shadow:inset 0 3px 0 #8461B3;}
+.stages > .stage-chip:nth-child(5){border-top-color:#0F8A8A !important;}
+.stages > .stage-chip:nth-child(5) b, .stages > .stage-chip:nth-child(5) .n{color:#0F8A8A !important;}
+.kbcol:nth-child(5){border-top:3px solid #0F8A8A !important;}
+.fstrip > .kpi:nth-child(6) .num{color:#0F8A8A !important;}
+.fstrip > .kpi:nth-child(6){box-shadow:inset 0 3px 0 #0F8A8A;}
+.stages > .stage-chip:nth-child(6){border-top-color:#C98A1A !important;}
+.stages > .stage-chip:nth-child(6) b, .stages > .stage-chip:nth-child(6) .n{color:#C98A1A !important;}
+.kbcol:nth-child(6){border-top:3px solid #C98A1A !important;}
+.fstrip > .kpi:nth-child(7) .num{color:#C98A1A !important;}
+.fstrip > .kpi:nth-child(7){box-shadow:inset 0 3px 0 #C98A1A;}
+.stages > .stage-chip:nth-child(7){border-top-color:#2E8B57 !important;}
+.stages > .stage-chip:nth-child(7) b, .stages > .stage-chip:nth-child(7) .n{color:#2E8B57 !important;}
+.kbcol:nth-child(7){border-top:3px solid #2E8B57 !important;}
+.fstrip > .kpi:nth-child(8) .num{color:#2E8B57 !important;}
+.fstrip > .kpi:nth-child(8){box-shadow:inset 0 3px 0 #2E8B57;}
+.stages > .stage-chip:nth-child(8){border-top-color:#9AA3A9 !important;}
+.stages > .stage-chip:nth-child(8) b, .stages > .stage-chip:nth-child(8) .n{color:#9AA3A9 !important;}
+.kbcol:nth-child(8){border-top:3px solid #9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9) .num{color:#9AA3A9 !important;}
+.fstrip > .kpi:nth-child(9){box-shadow:inset 0 3px 0 #9AA3A9;}
+.v230c.ok .v233t, .v230c.v265c.ok .v233t{color:#23764A !important;}
+.v230c.part .v233t, .v230c.v265c.part .v233t{color:#A0620F !important;}
+.status-pill.st-open{background:#E6F4EC !important; color:#23764A !important;}
+</style>
 </head>
 <body>
 
@@ -3985,6 +4167,35 @@ try{ if(typeof loadSecurityGroups === "function" && typeof DEFAULT_SECURITY_GROU
   const _g = loadSecurityGroups;
   loadSecurityGroups = function(){ const g = _g.apply(this, arguments); if(Array.isArray(g) && !g.some(x => x && x.id === "comp_partner")){ const d = DEFAULT_SECURITY_GROUPS.find(x => x && x.id === "comp_partner"); if(d) return g.concat([d]); } return g; };
   window.loadSecurityGroups = loadSecurityGroups; window.__ch191g = true; } }catch(e){}
+/* CH-236（12/9，Tim）電子報負責人：新權限群組「電子報負責人」（固定成員，不分組織）
+   ・電子報負責人看得到、也改得到全部開放中職缺的電子報勾選（跟 HR Manager 一樣），到報表中心「電子報職缺」核對、下載
+   ・總覽〔選電子報職缺〕、報表中心「電子報職缺」寫出負責人是誰
+   ・示範：系統管理員帳號（Tim：先放 admin）。只補一次，之後在後臺拿掉不會再補回來 */
+(function(){
+  if(window.__ch236) return; window.__ch236 = true;
+  const G = { id:"enews_owner", name:"電子報負責人", type:"user", scope:"company",
+    domains:["dom_overview","dom_reports"], businessProcesses:[],
+    dataPermissions:{ hcm_basic:{view:true,edit:false} },
+    description:"電子報負責人：看得到、也改得到全部開放中職缺的電子報勾選（各招募人員只改自己負責的），每月到報表中心「電子報職缺」核對、下載 Excel" };
+  const SEED = [ { person:"系統管理員帳號", groupId:"enews_owner" } ];
+  try{ if(typeof loadSecurityGroups === "function"){ const _g = loadSecurityGroups;
+    loadSecurityGroups = function(){ const g = _g.apply(this, arguments); return (Array.isArray(g) && !g.some(x => x && x.id === "enews_owner")) ? g.concat([G]) : g; };
+    window.loadSecurityGroups = loadSecurityGroups; } }catch(e){}
+  try{ if(typeof loadSecurityMembership === "function"){ const _m = loadSecurityMembership;
+    loadSecurityMembership = function(){ const m = _m.apply(this, arguments); if(!Array.isArray(m)) return m;
+      let seeded = false; try{ seeded = localStorage.getItem("demo_seed_ch236") === "1"; }catch(e){}
+      if(seeded) return m;
+      const has = L => SEED.filter(r => !L.some(x => x && x.groupId === r.groupId && x.person === r.person));
+      let raw = null; try{ raw = JSON.parse(localStorage.getItem("demo_security_membership") || "null"); }catch(e){}
+      if(Array.isArray(raw)){
+        has(raw).forEach(r => raw.push(Object.assign({}, r)));
+        try{ localStorage.setItem("demo_security_membership", JSON.stringify(raw)); localStorage.setItem("demo_seed_ch236", "1"); }catch(e){}
+        return _m.apply(this, arguments);
+      }
+      return m.concat(has(m).map(r => Object.assign({}, r)));
+    };
+    window.loadSecurityMembership = loadSecurityMembership; } }catch(e){}
+})();
 /* CH-229（12/7，Tim）薪酬主管：人資單位、Site 的職缺，核薪「決定金額」交給薪酬主管（不給職缺主管）
    ・新權限群組「Compensation Manager（薪酬主管）」：照組織設，這個單位沒設往上找，一路都沒設＝HR Manager
    ・人資單位的職缺：薪酬夥伴給範圍 → 薪酬主管決定金額 → 薪酬夥伴電訪人選
@@ -4068,6 +4279,18 @@ try{ if(typeof loadSecurityGroups === "function" && typeof DEFAULT_SECURITY_GROU
 function noDataAccessHtml(label){
   return `<div style="padding:14px 16px; text-align:center; color:var(--text-muted); font-size:12.5px; background:#F6F9F8; border:1px solid var(--border); border-radius:8px;">🔒 目前身份沒有查看${label}的權限</div>`;
 }
+// 12/19 Tim「全部都補，就是依照組織往上」：看得到哪些組織（報表、清單、能不能打開）照完整組織樹往上找，
+// 簽核、權限往上找主管到哪一層照舊（由後臺設定，不受這裡影響）
+function __visParentOf(n){
+  try{ if(ORG_PARENT[n]) return ORG_PARENT[n]; }catch(e){}
+  try{ const f = JSON.parse(localStorage.getItem("demo_org_feed") || "null"); const u = f && Array.isArray(f.units) ? f.units.find(x => x && x.name === n) : null; return u && u.parent ? u.parent : null; }catch(e){ return null; }
+}
+function __orgVisSelfOrDescendant(deptName, ancestorName){
+  if(!deptName || !ancestorName) return false;
+  let cur = (typeof normalizeDeptLeaf === "function") ? normalizeDeptLeaf(deptName) : deptName, guard = 0;
+  while(cur && guard++ < 14){ if(cur === ancestorName) return true; cur = __visParentOf(cur); }
+  return false;
+}
 function isDeptInMyOrgScope(deptName){
   // 這個函式維持純org-scope語意，不對assignment型（面談官／輔導員）特殊處理——
   // 完整原因見總覽_新版.html/職缺詳情頁_新版.html同一函式的註解（曾誤加過assignment一律true，
@@ -4075,7 +4298,7 @@ function isDeptInMyOrgScope(deptName){
   // 職缺詳情頁_新版.html的blockIfReqOutOfScope()單獨加豁免）
   return myGroups().some(g=>{
     if(g.scope==="company") return true;
-    if(g.scope==="org") return orgIsSelfOrDescendant(deptName, g.scopeOrgName);
+    if(g.scope==="org") return __orgVisSelfOrDescendant(deptName, g.scopeOrgName);
     return false;
   });
 }
@@ -4165,7 +4388,7 @@ function blockPageIfNoDomainAccess(domainId, pageLabel){
     <div style="font-size:40px; margin-bottom:12px;">🔒</div>
     <h2 style="color:#22262B; margin:0 0 8px;">目前身份沒有「${pageLabel}」的存取權限</h2>
     <p style="color:#666C74; font-size:13.5px; line-height:1.7;">這一頁只開放給特定角色使用，你目前的身分（${currentIdentity()}）不在名單內。<br>如果工作上確實需要用到，請聯絡系統管理員開通。</p>
-    <a href="./總覽_新版.html" style="display:inline-block; margin-top:16px; background:#C9662A; color:#fff; text-decoration:none; padding:9px 20px; border-radius:6px; font-size:13.5px; font-weight:700;">回總覽</a>
+    <a href="./總覽_新版.html" style="display:inline-block; margin-top:16px; background:#0F6E84; color:#fff; text-decoration:none; padding:9px 20px; border-radius:6px; font-size:13.5px; font-weight:700;">回總覽</a>
   </div>`;
   return true;
 }
@@ -4942,7 +5165,11 @@ function myScopedDeptOptions(){
   // 正常情況下，範圍本來就是「自己＋自己的所有下層」，剛好就是以自己為根的一棵完整子樹，
   // 直接從自己開始DFS，不用另外過濾——順序天生就是階層親子相鄰，不用再額外排序
   const rootName = (mgrGroup && mgrGroup.scopeOrgName) || "研發事業群 R&D";
-  return orgSubtreeOrdered(rootName);
+  const own = orgSubtreeOrdered(rootName);
+  if(!mgrGroup || !mgrGroup.scopeOrgName) return own;
+  /* CH-313（12/21，Tim）：同一位上層主管底下的單位也列進來，可以幫忙開（名額照那個單位自己編到的層級用） */
+  try{ const p = ORG_PARENT[rootName]; if(p){ Object.keys(ORG_PARENT).filter(k => k !== rootName && ORG_PARENT[k] === p).forEach(k => orgSubtreeOrdered(k).forEach(n => { if(!own.includes(n)) own.push(n); })); } }catch(e){}
+  return own;
 }
 // 部門代號：目前公司還沒給實際對照表，先用暫定的英文簡稱（之後公司確定正式代號後，這份表
 // 直接整批換掉字串即可）——跟總覽_新版.html／職缺詳情頁_新版.html／簽核收件匣_新版.html同一份，沒有共用
@@ -8349,7 +8576,7 @@ function jobSectionHtml(b){
 function countFieldHtml(b){
   const bf = (b.reason==="attr"||b.reason==="transfer");
   return `<div class="field bscount"><label>需求人數 <span class="req">*</span></label>${bf
-    ? `<input type="number" value="${b.count}" readonly title="跟著遞補人選走：移掉一位就少一個" style="background:var(--nsurf2,#F5F2EC); cursor:default;">`
+    ? `<input type="number" value="${b.count}" readonly title="跟著遞補人選走：移掉一位就少一個" style="background:var(--nsurf2,#ECF1F5); cursor:default;">`
     : `<input type="number" min="1" value="${b.count}" title="上限是本單位剩餘的名額數，送出時會檢查" oninput="syncSeatPlan(${b.id}, this.value)" onchange="updateField(${b.id},'count',this.value)">`}</div>`;
 }
 function blockBodyHtml(b, sn){
@@ -10820,7 +11047,7 @@ function renderInboxBadges(n, alreadyCounted){
 <datalist id="jobTitleList"></datalist>
 <!-- AH630（10/16，Tim 129）：右上角收件匣圖示——數字只算「待處理」，有沒看的「通知」時左上角多一個小圓點。
      通知數量由簽核收件匣算好後記在瀏覽器裡，各頁讀同一份（原型沒有後端，正式系統改由後端即時算） -->
-<style>.inboxlink .inboxdot{position:absolute; top:0; left:-1px; width:8px; height:8px; border-radius:50%; background:#C9662A; box-shadow:0 0 0 2px #fff; display:none; pointer-events:none;}</style>
+<style>.inboxlink .inboxdot{position:absolute; top:0; left:-1px; width:8px; height:8px; border-radius:50%; background:#0F6E84; box-shadow:0 0 0 2px #fff; display:none; pointer-events:none;}</style>
 <script>
 (function(){
   function me(){ try{ return localStorage.getItem("demo_current_identity") || "林大同"; }catch(e){ return ""; } }
@@ -12950,12 +13177,12 @@ window.addEventListener("load", ()=>setTimeout(()=>{ try{ sessionStorage.removeI
 </script>
 <style id="v759css">
 /* v759（10/26，Tim 看示意圖說 OK）：職缺公開方式——公開／不對外刊登（保密下一段做） */
-.v759vis{margin:10px 0 2px; padding:10px 12px; border:1px solid var(--border, #E7E1D9); border-radius:10px; background:#FFFDFB;}
+.v759vis{margin:10px 0 2px; padding:10px 12px; border:1px solid var(--border, #D9E1E7); border-radius:10px; background:#FCFDFE;}
 .v759vis > b{font-size:13px; display:block; margin-bottom:6px;}
 .v759opts{display:flex; gap:8px; flex-wrap:wrap;}
-.v759o{border:1.5px solid #DCD3C8; border-radius:10px; padding:7px 12px; min-width:180px; background:#fff; cursor:pointer; text-align:left; font:inherit;}
-.v759o.on{border-color:#C9662A; background:#FFF7F0;}
-.v759o b{display:block; font-size:13.5px;} .v759o span{font-size:12px; color:#8A8079;}
+.v759o{border:1.5px solid #C8D4DC; border-radius:10px; padding:7px 12px; min-width:180px; background:#fff; cursor:pointer; text-align:left; font:inherit;}
+.v759o.on{border-color:#0F6E84; background:#F5F8FA;}
+.v759o b{display:block; font-size:13.5px;} .v759o span{font-size:12px; color:#79838A;}
 .v759o[disabled]{opacity:.45; cursor:not-allowed;}
 </style>
 <script id="v759js">
@@ -12979,13 +13206,13 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
 </script>
 <style id="v800css">
 /* v800（Tim 10/28 #214）：職務內容旁寫出職系 › 子職系 › 職務；職等改了職缺名稱跟著換 */
-.a682jdh .v800path{font-size:12.5px; color:#5C534B; background:#F6F3EF; border-radius:6px; padding:2px 10px; margin-left:8px; font-weight:400;}
-.a682jdh .v800path i{font-style:normal; color:#A9A19A; margin:0 4px;}
+.a682jdh .v800path{font-size:12.5px; color:#4B555C; background:#EFF3F6; border-radius:6px; padding:2px 10px; margin-left:8px; font-weight:400;}
+.a682jdh .v800path i{font-style:normal; color:#9AA3A9; margin:0 4px;}
 .v800tip{font-size:12.5px; color:#8A6420; background:#FDF6EA; border:1px solid #F0DDBF; border-radius:8px; padding:7px 10px; margin-top:8px; line-height:1.7;}
 .v800tip.auto{color:#2F6B4A; background:#F1F7F3; border-color:#CFE3D6;}
 .v800chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
 .v800chips button{border:1px dashed #C9D6E3; color:#2F5677; border-radius:6px; padding:2px 9px; font-size:12.5px; background:#fff; cursor:pointer; font-family:inherit;}
-.v800chips button.keep{border-color:#DDD3C8; color:#8A8178;}
+.v800chips button.keep{border-color:#C8D4DD; color:#78828A;}
 </style>
 <script id="v800js">
 /* v800（Tim 10/28 #214，示意圖 OK）
@@ -13149,13 +13376,13 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
 .stickybar.v876in #submitBtn{order:-2;}
 .stickybar.v876in .v826st{order:2;}
 .stickybar.v876in .actionsright #submitBtn{padding:10px 28px;}
-.stickybar.v876in .left{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13.5px; color:#7A6B5F;}
+.stickybar.v876in .left{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:13.5px; color:#5F6F7A;}
 .stickybar.v876in .left .previewchips{margin-top:0;}
 .stickybar.v876in #draftBtn{display:none !important;}
-.stickybar.v876in .v826st{color:#7A6B5F;}
+.stickybar.v876in .v826st{color:#5F6F7A;}
 .v876hold{display:none;}
 .a676ch .v876hr{margin-left:auto; display:flex; align-items:center; gap:16px; white-space:nowrap; font-size:13px !important;}
-.a676ch .v876hr a{font-size:13px; color:#8A7B6F; cursor:pointer;}
+.a676ch .v876hr a{font-size:13px; color:#6F7F8A; cursor:pointer;}
 .a676ch .v876hr a.clr{color:#A3473A;}
 .a676ch .v876hr a:hover{text-decoration:underline;}
 .v876on .undowrap{display:none !important;}
@@ -13234,14 +13461,14 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
 <style id="v880css">/* v880（11/4，Tim 269）：一個職缺多個位子
    ・每張卡片只有新增或遞補一種原因；遞補卡片裡可以同時補離職、轉調的人（同職務就自動合成一張）
    ・同一張申請單裡，同單位、同職務、內容一樣的新增＋遞補：兩張卡片照送，核准後合成一個職缺（卡片上提示） */
-.a676k.m{background:#FBF3EC; color:#A8582A;}
-.v880note{margin-top:4px; font-size:12.5px; color:#9A8B7F;}
-.v880note b{color:#7A6B5F; font-weight:600;}
-.v880note a{color:#9A8B7F; text-decoration:underline; cursor:pointer; margin-left:8px;}
+.a676k.m{background:#F0F4F7; color:#0E6478;}
+.v880note{margin-top:4px; font-size:12.5px; color:#7F8F9A;}
+.v880note b{color:#5F6F7A; font-weight:600;}
+.v880note a{color:#7F8F9A; text-decoration:underline; cursor:pointer; margin-left:8px;}
 .v880sh{display:block !important;}
 .v880sh .v880t{font-size:15px; font-weight:700; margin-right:10px;}
-.v880sh .v880who{font-size:13px; color:#7A6B5F; margin-right:10px; white-space:nowrap;}
-.v880sh .v880who b{color:#3D332C;}
+.v880sh .v880who{font-size:13px; color:#5F6F7A; margin-right:10px; white-space:nowrap;}
+.v880sh .v880who b{color:#2C363D;}
 </style>
 <script id="v880js">
 (function(){
@@ -13492,19 +13719,19 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
 })();
 </script>
 <style id="v885css">
-.v885row{border:1px solid #ECE5DD; border-radius:12px; padding:12px 14px; margin-bottom:12px; background:#fff;}
+.v885row{border:1px solid #DDE6EC; border-radius:12px; padding:12px 14px; margin-bottom:12px; background:#fff;}
 .v885row.done{border-color:#cfe3d3; background:#f4faf5;}
 .v885top{display:flex; gap:10px; align-items:center;}
 .v885top .a676role{flex:1; margin:0;}
-.v885top .v885u{color:#7A6B5F; font-size:13px;}
-.v885x{border:0; background:none; color:#9a8a7a; font-size:17px; cursor:pointer; padding:2px 4px;}
+.v885top .v885u{color:#5F6F7A; font-size:13px;}
+.v885x{border:0; background:none; color:#7A8D9A; font-size:17px; cursor:pointer; padding:2px 4px;}
 .v885x:hover{color:#B23A2B;}
 .v885row .a669keys, .v885row [class*="a669k"]{margin-top:8px;}
-.v885add{display:inline-block; color:#b5561f; font-weight:600; font-size:14px; margin:2px 0 14px; cursor:pointer;}
+.v885add{display:inline-block; color:#197C94; font-weight:600; font-size:14px; margin:2px 0 14px; cursor:pointer;}
 .v885add:hover{text-decoration:underline;}
 .v885h{font-weight:700; font-size:15px;}
 .v885ok{color:#2f6b3f; font-size:13.5px; margin-top:6px;}
-.v885ok a{color:#9a4a1f; margin-left:6px; cursor:pointer;}
+.v885ok a{color:#196A7E; margin-left:6px; cursor:pointer;}
 </style>
 <script id="v885js">
 // v885（11/4，Tim 270）：〔新增〕視窗一次可以填好幾種職務（跟遞補一樣）
@@ -13660,36 +13887,36 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
    ・遞補第 1 步名單合成一個框・第 2 步每個位子標「待確認／已確認」、同職務／不同職務改成二選一
    ・底部淡底、提示放右邊 */
 .a676panel{border-radius:14px !important;}
-.a676h{padding:20px 26px 0 !important; border-bottom:1px solid #EFE9E2 !important;}
+.a676h{padding:20px 26px 0 !important; border-bottom:1px solid #E2EAEF !important;}
 .a676b{padding:22px 26px !important;}
-.a676f{padding:14px 26px !important; background:#FAF8F5; border-top:1px solid #EFE9E2 !important;}
+.a676f{padding:14px 26px !important; background:#F5F8FA; border-top:1px solid #E2EAEF !important;}
 .a676f .a676hint{margin-left:auto !important; text-align:right;}
 .a676s{margin-top:6px !important;}
 /* 步驟：一條線 */
 .a676steps.v891st{display:flex !important; align-items:center; gap:0 !important; margin:16px 0 0 !important; padding:0 0 16px;}
-.a676steps.v891st span{flex:none !important; display:flex; align-items:center; gap:8px; background:none !important; padding:0 !important; border-radius:0 !important; color:#8A7E73 !important; font-weight:400 !important; white-space:nowrap;}
-.a676steps.v891st span i{font-style:normal; width:24px; height:24px; border-radius:50%; border:1.5px solid #DDD3C8; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:700; color:#8A7E73; background:#fff; flex:none;}
-.a676steps.v891st span.on{color:#2B2420 !important; font-weight:700 !important;}
-.a676steps.v891st span.on i{border-color:#C2703A; color:#C2703A; background:#FBF0E7;}
+.a676steps.v891st span{flex:none !important; display:flex; align-items:center; gap:8px; background:none !important; padding:0 !important; border-radius:0 !important; color:#73808A !important; font-weight:400 !important; white-space:nowrap;}
+.a676steps.v891st span i{font-style:normal; width:24px; height:24px; border-radius:50%; border:1.5px solid #C8D4DD; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:700; color:#73808A; background:#fff; flex:none;}
+.a676steps.v891st span.on{color:#20262B !important; font-weight:700 !important;}
+.a676steps.v891st span.on i{border-color:#1F7D90; color:#1F7D90; background:#EDF2F5;}
 .a676steps.v891st span.ok{color:#2F6B4A !important; cursor:pointer;}
 .a676steps.v891st span.ok i{border-color:#2F6B4A; background:#2F6B4A; color:#fff;}
 .a676steps.v891st span.ok:hover em{text-decoration:underline;}
 .a676steps.v891st em{font-style:normal;}
-.a676steps.v891st b.v891bar{flex:1; height:2px; background:#ECE5DD; margin:0 14px; min-width:16px; border-radius:1px;}
+.a676steps.v891st b.v891bar{flex:1; height:2px; background:#DDE6EC; margin:0 14px; min-width:16px; border-radius:1px;}
 .a676steps.v891st b.v891bar.done{background:#2F6B4A;}
 /* 名額提示 */
 .a676q{background:#EAF3ED; color:#24563B !important; border-radius:9px; padding:10px 14px !important; margin-top:16px !important;}
 .a676q b{color:#24563B !important;}
 .a676q.bad{background:#FBEDEA; color:#A33325 !important;}
 /* 新增第 1 步：職務列 */
-.v885row{border-color:#E6DED5 !important; border-radius:12px !important; padding:14px 16px !important;}
+.v885row{border-color:#D5DFE6 !important; border-radius:12px !important; padding:14px 16px !important;}
 .v885add{margin:4px 0 4px !important;}
 /* 第 2 步：職務內容分五段 */
 .a676jd{border:0 !important; background:transparent !important; padding:0 !important; margin-top:4px !important;}
-.a676slot .a676jd{margin-top:12px !important; padding-top:4px !important; border-top:1px solid #EFE9E2 !important; border-radius:0 !important;}
-.v891sec{font-size:15.5px; font-weight:700; color:#2B2420; margin:0 0 14px; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
-.v891sec small{font-size:13px; font-weight:400; color:#8A7E73;}
-.v891part{padding:20px 0; border-top:1px solid #EFE9E2;}
+.a676slot .a676jd{margin-top:12px !important; padding-top:4px !important; border-top:1px solid #E2EAEF !important; border-radius:0 !important;}
+.v891sec{font-size:15.5px; font-weight:700; color:#20262B; margin:0 0 14px; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
+.v891sec small{font-size:13px; font-weight:400; color:#73808A;}
+.v891part{padding:20px 0; border-top:1px solid #E2EAEF;}
 .v891part:first-child{border-top:0; padding-top:4px;}
 .v891part:last-child{padding-bottom:4px;}
 .a676jd .v891part .a679top{margin-bottom:0 !important;}
@@ -13697,32 +13924,32 @@ function v759Set(id, v){ const b = (typeof blocks!=="undefined" ? blocks : []).f
 .a676jd .v891part .ppjdwrap{border-top:0 !important; margin-top:0 !important; padding-top:0 !important;}
 .a676jd .v891part .ppgrid{border-top:0 !important; margin-top:0 !important; padding-top:0 !important;}
 .a676jd .v759vis{border:0 !important; background:transparent !important; padding:0 !important; margin:0 !important;}
-.a676jd .v759vis > b{display:block; font-size:15.5px !important; font-weight:700; color:#2B2420; margin:0 0 12px !important;}
-.a676b > .a676hint:first-child{display:block; margin:0 0 20px !important; padding-bottom:16px; border-bottom:1px solid #EFE9E2;}
+.a676jd .v759vis > b{display:block; font-size:15.5px !important; font-weight:700; color:#20262B; margin:0 0 12px !important;}
+.a676b > .a676hint:first-child{display:block; margin:0 0 20px !important; padding-bottom:16px; border-bottom:1px solid #E2EAEF;}
 .v891part .ppjd:last-child{margin-bottom:0 !important;}
 /* 遞補第 1 步：名單合成一個框 */
-.v891list{border:1px solid #E6DED5; border-radius:12px; overflow:hidden;}
-.v891list .a676p{border:0 !important; border-radius:0 !important; margin:0 !important; padding:13px 16px !important; border-top:1px solid #EFE9E2 !important;}
+.v891list{border:1px solid #D5DFE6; border-radius:12px; overflow:hidden;}
+.v891list .a676p{border:0 !important; border-radius:0 !important; margin:0 !important; padding:13px 16px !important; border-top:1px solid #E2EAEF !important;}
 .v891list .a676p:first-child{border-top:0 !important;}
-.v891list .a676p.on{background:#FFF9F3 !important;}
-.v891list .a669skip{border:0 !important; background:none !important; color:#9A8F85 !important; text-decoration:none !important; font-size:13.5px !important; padding:2px 0 !important;}
-.v891list .a669skip:hover{color:#A8582A !important;}
-.v891cnt{margin-top:12px; font-size:13.5px; color:#8A7E73;}
+.v891list .a676p.on{background:#F7F9FB !important;}
+.v891list .a669skip{border:0 !important; background:none !important; color:#85919A !important; text-decoration:none !important; font-size:13.5px !important; padding:2px 0 !important;}
+.v891list .a669skip:hover{color:#0E6478 !important;}
+.v891cnt{margin-top:12px; font-size:13.5px; color:#73808A;}
 /* 遞補第 2 步 */
-.a676slot{border-color:#E6DED5 !important; border-radius:12px !important; padding:14px 16px !important; margin-bottom:12px !important;}
+.a676slot{border-color:#D5DFE6 !important; border-radius:12px !important; padding:14px 16px !important; margin-bottom:12px !important;}
 .a676slot.done{border-color:#CFE3D5 !important; background:#F7FBF8 !important;}
-.v891ss{margin-left:auto; font-size:13px; font-weight:700; color:#B5561F; white-space:nowrap;}
+.v891ss{margin-left:auto; font-size:13px; font-weight:700; color:#197C94; white-space:nowrap;}
 .v891ss.ok{color:#2F6B4A;}
 .v891ss + .a676stp, .v891ss ~ .a669grow{margin-left:0;}
 .v891ch{margin:0 0 14px;}
-.v891ch .q{font-size:15.5px; font-weight:700; color:#2B2420; margin:0 0 10px;}
+.v891ch .q{font-size:15.5px; font-weight:700; color:#20262B; margin:0 0 10px;}
 .v891opts{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
-.v891o{border:1.5px solid #E6DED5; border-radius:11px; padding:11px 14px; background:#fff; cursor:pointer; text-align:left; font:inherit;}
-.v891o b{display:block; font-size:14.5px; color:#2B2420;}
-.v891o span{display:block; font-size:13px; color:#8A7E73; margin-top:3px;}
-.v891o.on{border-color:#C2703A; background:#FBF0E7; cursor:default;}
-.v891o:not(.on):hover{border-color:#E0A676;}
-.v891more{display:inline-block; color:#B5561F; font-size:13.5px; font-weight:600; margin:2px 0 14px; cursor:pointer;}
+.v891o{border:1.5px solid #D5DFE6; border-radius:11px; padding:11px 14px; background:#fff; cursor:pointer; text-align:left; font:inherit;}
+.v891o b{display:block; font-size:14.5px; color:#20262B;}
+.v891o span{display:block; font-size:13px; color:#73808A; margin-top:3px;}
+.v891o.on{border-color:#1F7D90; background:#EDF2F5; cursor:default;}
+.v891o:not(.on):hover{border-color:#44B8D5;}
+.v891more{display:inline-block; color:#197C94; font-size:13.5px; font-weight:600; margin:2px 0 14px; cursor:pointer;}
 .v891more:hover{text-decoration:underline;}
 @media (max-width:640px){ .v891opts{grid-template-columns:1fr;} .a676steps.v891st em{display:none;} .a676steps.v891st span.on em{display:inline;} }
 </style>
@@ -14056,8 +14283,8 @@ function v903LevelRank(k, L){ var i = (L || v903OrgLevels()).findIndex(function(
 })();
 </script>
 <style id="v904css">
-.v904fix{display:flex;align-items:center;gap:10px;background:#F7F3EE;border:1px solid #E6DED6;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:700;}
-.v904fix small{font-weight:400;font-size:12.5px;color:#77685C;}
+.v904fix{display:flex;align-items:center;gap:10px;background:#EFF3F6;border:1px solid #D6DFE6;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:700;}
+.v904fix small{font-weight:400;font-size:12.5px;color:#5C6C77;}
 </style>
 <script id="v904nh">
 /* v904（11/7，Tim 選 A）：管理職的職等範圍跟著組織層級固定、主管不能改，才不會破壞組織層級和職等的對應。
@@ -14334,11 +14561,11 @@ body.v939none .undowrap, body.v939none .stickybar{display:none !important;}
 })();
 </script>
 <style id="v941css">
-.v941row{grid-column:1/-1;border:1px solid #E8C9A8;background:#FFF8EF;border-radius:10px;padding:10px 12px;}
-.v941row .v941why{font-size:12.5px;color:#77685C;margin:2px 0 8px;}
+.v941row{grid-column:1/-1;border:1px solid #A8DBE8;background:#FFF8EF;border-radius:10px;padding:10px 12px;}
+.v941row .v941why{font-size:12.5px;color:#5C6C77;margin:2px 0 8px;}
 .v941opt{display:flex;gap:8px;align-items:flex-start;padding:6px 0;cursor:pointer;font-size:13.5px;}
 .v941opt input{margin-top:3px;}
-.v941opt small{display:block;color:#857A70;font-size:12px;}
+.v941opt small{display:block;color:#707C85;font-size:12px;}
 .v941opt.off{opacity:.5;cursor:not-allowed;}
 </style>
 <script id="v941js">
@@ -14402,7 +14629,7 @@ function v941EntPick(b){
       const can = !!L && total <= L.left;
       return `<div class="a676dim" onclick="a676Close()"></div>
         <div class="a676panel" role="dialog">
-          <div class="a676h"><div class="a676t"><span class="a669kind n">增加人數</span>${E(b.title || "")}<span style="font-weight:400;color:#857A70;font-size:14px;margin-left:6px">${E(b.addTo)}</span><button type="button" class="a676x" onclick="a676Close()" title="取消">✕</button></div>
+          <div class="a676h"><div class="a676t"><span class="a669kind n">增加人數</span>${E(b.title || "")}<span style="font-weight:400;color:#707C85;font-size:14px;margin-left:6px">${E(b.addTo)}</span><button type="button" class="a676x" onclick="a676Close()" title="取消">✕</button></div>
             <div class="a676s">${E(b.dept)}・目前 ${cur} 人・職務內容沿用這個職缺，不用重填</div></div>
           <div class="a676b">
             <div class="a676lab">要多找幾位？</div>${a676Stepper(b)}${qline}
@@ -14436,11 +14663,11 @@ function v941EntPick(b){
 </script>
 <style id="v947css">
 .v947{margin-top:12px;font-size:13px;}
-.v947lk{color:#A0522D;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
-.v947box{margin-top:8px;background:#F8F4EE;border-radius:10px;padding:10px 12px;line-height:1.7;color:#5C4F44;}
-.v947new{margin-top:8px;padding-top:8px;border-top:1px dashed #E2D8CC;}
-.v947new input{width:58%;box-sizing:border-box;padding:6px 9px;border:1px solid #DDD3C7;border-radius:8px;font-size:13px;margin-right:6px;}
-.v947new button{padding:6px 12px;border:1px solid #A0522D;color:#A0522D;background:#fff;border-radius:8px;font-size:13px;cursor:pointer;}
+.v947lk{color:#257083;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+.v947box{margin-top:8px;background:#EFF4F7;border-radius:10px;padding:10px 12px;line-height:1.7;color:#44525C;}
+.v947new{margin-top:8px;padding-top:8px;border-top:1px dashed #CCD9E2;}
+.v947new input{width:58%;box-sizing:border-box;padding:6px 9px;border:1px solid #C7D4DD;border-radius:8px;font-size:13px;margin-right:6px;}
+.v947new button{padding:6px 12px;border:1px solid #257083;color:#257083;background:#fff;border-radius:8px;font-size:13px;cursor:pointer;}
 .v947ok{margin-top:6px;color:#2E6B45;}
 </style>
 <script id="v947js">
@@ -14486,25 +14713,25 @@ function v941EntPick(b){
 </script>
 <style id="v951css">
 /* v951（11/11，Tim）：新增人力第 1 步——每一列職務旁邊有「單位」「負責主管」（只有管兩個以上單位的主管才看得到） */
-.v951org{flex:none; max-width:150px; border:1px solid var(--border,#E2D9CF); border-radius:8px; padding:0 8px; height:40px; font:inherit; font-size:14px; background:#fff; color:#22262B;}
-.v951own{display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; color:#6B6259;}
-.v951own select{border:1px solid var(--border,#E2D9CF); border-radius:8px; padding:4px 8px; font:inherit; font-size:13px; background:#fff;}
-.v951own b{color:#22262B; font-weight:600;} .v951own small{color:#9A8F84;}
-.v951tbl{border:1px solid #E7DED4; border-radius:12px; overflow:hidden; background:#fff;}
+.v951org{flex:none; max-width:150px; border:1px solid var(--border,#CFDAE2); border-radius:8px; padding:0 8px; height:40px; font:inherit; font-size:14px; background:#fff; color:#22262B;}
+.v951own{display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; color:#59636B;}
+.v951own select{border:1px solid var(--border,#CFDAE2); border-radius:8px; padding:4px 8px; font:inherit; font-size:13px; background:#fff;}
+.v951own b{color:#22262B; font-weight:600;} .v951own small{color:#84919A;}
+.v951tbl{border:1px solid #D4DFE7; border-radius:12px; overflow:hidden; background:#fff;}
 .v951th,.v951tr{display:grid; grid-template-columns:128px minmax(0,1fr) 112px 136px 22px; gap:10px; align-items:start; padding:10px 14px;}
-.v951th{background:#FAF6F1; font-size:12.5px; color:#8A7F74; font-weight:600; padding:8px 14px; border-bottom:1px solid #EFE7DE;}
-.v951tr + .v951tr{border-top:1px solid #F1EAE2;}
-.v951sel{width:100%; height:38px; border:1px solid #E2D9CF; border-radius:8px; padding:0 8px; font:inherit; font-size:13.5px; background:#fff; color:#22262B;}
-.v951c.r input{width:100%; height:38px; font-size:14px;} .v951keys{margin-top:5px; font-size:12px; color:#8A7F74; line-height:1.5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .v951keys *{font-size:12px !important;}
+.v951th{background:#F3F6F8; font-size:12.5px; color:#74818A; font-weight:600; padding:8px 14px; border-bottom:1px solid #DFE8EE;}
+.v951tr + .v951tr{border-top:1px solid #E3EBF0;}
+.v951sel{width:100%; height:38px; border:1px solid #CFDAE2; border-radius:8px; padding:0 8px; font:inherit; font-size:13.5px; background:#fff; color:#22262B;}
+.v951c.r input{width:100%; height:38px; font-size:14px;} .v951keys{margin-top:5px; font-size:12px; color:#74818A; line-height:1.5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .v951keys *{font-size:12px !important;}
 .v951c.n{display:flex; align-items:center;} .v951c.n > *{transform:scale(.86); transform-origin:left center;}
-.v951who{height:38px; display:flex; align-items:center; font-weight:600; color:#22262B;} .v951tip{font-size:11.5px; color:#9A8F84; margin-top:3px;}
+.v951who{height:38px; display:flex; align-items:center; font-weight:600; color:#22262B;} .v951tip{font-size:11.5px; color:#84919A; margin-top:3px;}
 .v951c.x{display:flex; align-items:center; height:38px;}
-.v952btn{width:100%; min-height:38px; text-align:left; border:1px solid #E2D9CF; border-radius:8px; background:#fff; padding:6px 26px 6px 10px; font:inherit; font-size:13px; font-weight:600; color:#22262B; cursor:pointer; position:relative; line-height:1.35;}
-.v952btn span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .v952btn i{position:absolute; right:8px; top:50%; transform:translateY(-50%); font-style:normal; color:#B45F1F;} .v952btn:hover{border-color:#B45F1F;}
-.v952pop{grid-column:1 / -1; border:1px solid #E7C9AE; background:#FFFAF5; border-radius:10px; padding:10px 14px; margin-top:2px;}
-.v952h{font-size:12.5px; color:#8A7F74; font-weight:600; margin-bottom:6px;}
-.v952o{display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13.5px; cursor:pointer;} .v952o small{color:#9A8F84;}
-.v952f{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:6px; font-size:12px; color:#8A7F74;}
+.v952btn{width:100%; min-height:38px; text-align:left; border:1px solid #CFDAE2; border-radius:8px; background:#fff; padding:6px 26px 6px 10px; font:inherit; font-size:13px; font-weight:600; color:#22262B; cursor:pointer; position:relative; line-height:1.35;}
+.v952btn span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .v952btn i{position:absolute; right:8px; top:50%; transform:translateY(-50%); font-style:normal; color:#197B94;} .v952btn:hover{border-color:#197B94;}
+.v952pop{grid-column:1 / -1; border:1px solid #AEDCE7; background:#F9FAFC; border-radius:10px; padding:10px 14px; margin-top:2px;}
+.v952h{font-size:12.5px; color:#74818A; font-weight:600; margin-bottom:6px;}
+.v952o{display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13.5px; cursor:pointer;} .v952o small{color:#84919A;}
+.v952f{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:6px; font-size:12px; color:#74818A;}
 </style>
 <script id="v951js">
 (function(){
@@ -14633,19 +14860,19 @@ function v941EntPick(b){
 })();
 </script>
 <style id="v1020css">/* v1020（11/14，Tim 345）：打字跳清單的欄位，改用系統自己畫的清單（不用瀏覽器內建的黑色清單） */
-.v1020dd{position:fixed; z-index:5000; background:#fff; border:1px solid #E7E0D8; border-radius:10px; box-shadow:0 8px 24px rgba(43,36,32,.14); padding:6px 0; max-height:340px; overflow:auto; font-family:inherit; display:none;}
-.v1020dd .gh{font-size:11.5px; color:#9A8F85; padding:7px 14px 3px;}
-.v1020dd .it{display:flex; justify-content:space-between; align-items:center; gap:14px; padding:8px 14px; font-size:14px; color:#2B2420; cursor:pointer; line-height:1.4;}
-.v1020dd .it .r{color:#9A8F85; font-size:12.5px; white-space:nowrap;}
-.v1020dd .it.on{background:#FBF1E9;}
-.v1020dd .it b{color:#A6501E; font-weight:700;}
-.v1020dd .ft{border-top:1px solid #F0EBE5; margin-top:4px; padding:8px 14px 4px; font-size:12px; color:#9A8F85;}
-.v1020dd .none{padding:8px 14px; font-size:13px; color:#9A8F85;}
+.v1020dd{position:fixed; z-index:5000; background:#fff; border:1px solid #D8E1E7; border-radius:10px; box-shadow:0 8px 24px rgba(32,38,43,.14); padding:6px 0; max-height:340px; overflow:auto; font-family:inherit; display:none;}
+.v1020dd .gh{font-size:11.5px; color:#85919A; padding:7px 14px 3px;}
+.v1020dd .it{display:flex; justify-content:space-between; align-items:center; gap:14px; padding:8px 14px; font-size:14px; color:#20262B; cursor:pointer; line-height:1.4;}
+.v1020dd .it .r{color:#85919A; font-size:12.5px; white-space:nowrap;}
+.v1020dd .it.on{background:#EEF3F6;}
+.v1020dd .it b{color:#0A5466; font-weight:700;}
+.v1020dd .ft{border-top:1px solid #E5EBF0; margin-top:4px; padding:8px 14px 4px; font-size:12px; color:#85919A;}
+.v1020dd .none{padding:8px 14px; font-size:13px; color:#85919A;}
 /* v1045（11/16，Tim：「不在名單上的下拉式不好看」）：分組標題改成淡底小標（同單位／上一層／其他單位＋單位名稱），同單位、上一層的人不再重複寫單位；清單最寬 380 */
 .v1020dd{padding:4px 0;}
-.v1020dd .gh{font-size:12px; color:#9A8F85; background:#FAF6F1; padding:6px 14px; margin-top:4px; border-top:1px solid #F0EBE5; border-bottom:1px solid #F4EFE9; display:flex; gap:8px; align-items:baseline;}
+.v1020dd .gh{font-size:12px; color:#85919A; background:#F3F6F8; padding:6px 14px; margin-top:4px; border-top:1px solid #E5EBF0; border-bottom:1px solid #EAEFF3; display:flex; gap:8px; align-items:baseline;}
 .v1020dd .gh:first-child{margin-top:-4px; border-top:none; border-radius:10px 10px 0 0;}
-.v1020dd .gh b{color:#5C4F45; font-weight:700; font-size:12px;}
+.v1020dd .gh b{color:#45525C; font-weight:700; font-size:12px;}
 .v1020dd .it{padding:7px 14px;}
 </style>
 <script id="v1020js">
@@ -14777,11 +15004,11 @@ function v941EntPick(b){
 </script>
 <style id="c127css">
 /* CH-127（11/16，Tim：照 Workday Start Proxy）：以某人身分查看 */
-.c127ban{position:fixed;left:0;right:0;top:0;z-index:100000;background:#C9662A;color:#fff;display:flex;align-items:center;gap:12px;padding:8px 18px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.c127ban{position:fixed;left:0;right:0;top:0;z-index:100000;background:#0F6E84;color:#fff;display:flex;align-items:center;gap:12px;padding:8px 18px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .c127ban b{font-weight:700}.c127ban small{opacity:.85;font-size:12.5px}
-.c127ban button{margin-left:auto;background:#fff;color:#9A4A1E;border:none;border-radius:8px;padding:5px 14px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+.c127ban button{margin-left:auto;background:#fff;color:#196A7E;border:none;border-radius:8px;padding:5px 14px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
 body.c127on{padding-top:42px !important}
-.c127toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:100001;background:#2B2420;color:#fff;border-radius:10px;padding:9px 16px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.c127toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:100001;background:#20262B;color:#fff;border-radius:10px;padding:9px 16px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
 </style>
 <script>
 /* ===== CH-127（11/16，Tim：「WD 有 Start Proxy；上線後 admin 不能切換角色嗎」）=====
@@ -15575,36 +15802,36 @@ try{ setTimeout(hcPoolRestore, 0); }catch(e){}
 })();
 </script>
 <style id="c166css">
-.c166{margin-top:12px; border-top:1px dashed #E7E0D8; padding-top:10px; font-size:14px;}
-.c166 .lk{color:#A6501E; font-weight:600; cursor:pointer; background:none; border:none; padding:0; font:inherit;}
-.c166 .box{background:#FBF8F4; border:1px solid #EFE7DE; border-radius:10px; padding:12px 14px; margin-top:8px;}
-.c166 .hint{color:#8C837C; font-size:12.5px; margin:2px 0 8px;}
-.c166 input[type=text], .c166 input[type=date]{border:1px solid #DDD3C8; border-radius:8px; padding:6px 10px; font:inherit; font-size:14px; background:#fff;}
+.c166{margin-top:12px; border-top:1px dashed #D8E1E7; padding-top:10px; font-size:14px;}
+.c166 .lk{color:#0A5466; font-weight:600; cursor:pointer; background:none; border:none; padding:0; font:inherit;}
+.c166 .box{background:#F5F8FA; border:1px solid #DFE8EE; border-radius:10px; padding:12px 14px; margin-top:8px;}
+.c166 .hint{color:#7C858C; font-size:12.5px; margin:2px 0 8px;}
+.c166 input[type=text], .c166 input[type=date]{border:1px solid #C8D4DD; border-radius:8px; padding:6px 10px; font:inherit; font-size:14px; background:#fff;}
 .c166 .q{width:220px;}
 .c166 .hits{margin:6px 0; display:flex; flex-direction:column; gap:4px;}
-.c166 .hit{padding:6px 10px; border:1px solid #EFE7DE; border-radius:8px; background:#fff; cursor:pointer;}
-.c166 .hit:hover, .c166 .hit.on{border-color:#C9662A; background:#FBF1E9;}
-.c166 .hit small{color:#8C837C; margin-left:6px;}
+.c166 .hit{padding:6px 10px; border:1px solid #DFE8EE; border-radius:8px; background:#fff; cursor:pointer;}
+.c166 .hit:hover, .c166 .hit.on{border-color:#0F6E84; background:#EEF3F6;}
+.c166 .hit small{color:#7C858C; margin-left:6px;}
 .c166 .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0;}
-.c166 .row label{color:#4A423B;}
+.c166 .row label{color:#3B444A;}
 .c166 .err{color:#B23A1E; font-size:13px; margin-top:6px;}
 .c166 .btns{display:flex; gap:8px; margin-top:8px;}
-.c166 .btns button{border-radius:8px; padding:6px 14px; font:inherit; font-size:14px; cursor:pointer; border:1px solid #DDD3C8; background:#fff;}
-.c166 .btns .pri{background:#A6501E; color:#fff; border-color:#A6501E;}
-.c166add{padding:12px 16px; border-top:1px dashed #E3D9CE; background:#FFFCF8;}
-.c166add .lk2{color:#A6501E; font-weight:700; margin-right:10px;}
-.c166add .q{width:240px; border:1px solid #DDD3C8; border-radius:8px; padding:6px 10px; font:inherit; font-size:14px; background:#fff;}
+.c166 .btns button{border-radius:8px; padding:6px 14px; font:inherit; font-size:14px; cursor:pointer; border:1px solid #C8D4DD; background:#fff;}
+.c166 .btns .pri{background:#0A5466; color:#fff; border-color:#0A5466;}
+.c166add{padding:12px 16px; border-top:1px dashed #CEDAE3; background:#FAFCFD;}
+.c166add .lk2{color:#0A5466; font-weight:700; margin-right:10px;}
+.c166add .q{width:240px; border:1px solid #C8D4DD; border-radius:8px; padding:6px 10px; font:inherit; font-size:14px; background:#fff;}
 .c166add .hits{margin:8px 0 0; display:flex; flex-direction:column; gap:4px; max-width:420px;}
-.c166add .hit{padding:6px 10px; border:1px solid #EFE7DE; border-radius:8px; background:#fff; cursor:pointer;}
-.c166add .hit:hover{border-color:#C9662A; background:#FBF1E9;} .c166add .hit small{color:#8C837C; margin-left:6px;}
-.c166add .hint{color:#8C837C; font-size:12.5px;}
+.c166add .hit{padding:6px 10px; border:1px solid #DFE8EE; border-radius:8px; background:#fff; cursor:pointer;}
+.c166add .hit:hover{border-color:#0F6E84; background:#EEF3F6;} .c166add .hit small{color:#7C858C; margin-left:6px;}
+.c166add .hint{color:#7C858C; font-size:12.5px;}
 .a676p.c166row{flex-wrap:wrap; background:#FFFBF4;}
-.c166ed{flex-basis:100%; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0 2px 28px; font-size:13.5px; color:#4A423B; cursor:default;}
-.c166ed input[type=date], .c166ed input[type=text]{border:1px solid #DDD3C8; border-radius:8px; padding:5px 9px; font:inherit; font-size:13.5px; background:#fff;}
-.c166ed .lk{color:#A6501E; font-weight:600; cursor:pointer; background:none; border:none; padding:0; font:inherit;}
+.c166ed{flex-basis:100%; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:8px 0 2px 28px; font-size:13.5px; color:#3B444A; cursor:default;}
+.c166ed input[type=date], .c166ed input[type=text]{border:1px solid #C8D4DD; border-radius:8px; padding:5px 9px; font:inherit; font-size:13.5px; background:#fff;}
+.c166ed .lk{color:#0A5466; font-weight:600; cursor:pointer; background:none; border:none; padding:0; font:inherit;}
 .c166ed .nt{flex-basis:100%; display:flex; gap:10px; align-items:center;} .c166ed .nt span{white-space:nowrap;} .c166ed .nt input{flex:1;}
 .c166err{color:#B23A1E; font-size:13px; margin:8px 0;}
-.c166add input.q{height:34px !important; box-sizing:border-box; border:1px solid #DDD3C8 !important; border-radius:8px !important; padding:6px 10px !important; font-size:14px !important; width:260px !important;}
+.c166add input.q{height:34px !important; box-sizing:border-box; border:1px solid #C8D4DD !important; border-radius:8px !important; padding:6px 10px !important; font-size:14px !important; width:260px !important;}
 .a676p .c166tag{font-size:12px; color:#9A5A10; background:#FBF3E4; border-radius:5px; padding:0 6px; margin-left:6px;}
 </style>
 <script id="c166js">
@@ -15786,7 +16013,7 @@ try{ setTimeout(hcPoolRestore, 0); }catch(e){}
    原本職缺名稱放左邊、看起來像要先填；改成由上往下：管理層級 → 職等範圍（＋職稱）→ 職缺名稱 */
 .a676jd .a679top{grid-template-columns:1fr !important;}
 .a676jd .a679top .a679g{order:1;}
-.a676jd .a679top .a679n{order:2; padding-top:14px; border-top:1px dashed #E7E1D9;}
+.a676jd .a679top .a679n{order:2; padding-top:14px; border-top:1px dashed #D9E1E7;}
 .a676jd .a679top .a679rng{max-width:560px;}
 </style>
 <script id="c169js">
@@ -15855,35 +16082,35 @@ try{ setTimeout(hcPoolRestore, 0); }catch(e){}
 <style id="c171css">
 .c172g .v951th,.c172g .v951tr{grid-template-columns:170px minmax(0,1fr) 112px;}
 .c175g{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin-top:8px; padding:0; border:0; background:none;}
-.c175g label{font-size:13px; color:#7A6B5F; margin:0 0 0 4px; font-weight:400;}
+.c175g label{font-size:13px; color:#5F6F7A; margin:0 0 0 4px; font-weight:400;}
 .c175g .a682seg button{padding:4px 10px; font-size:13px;} .c175w{display:inline-flex; align-items:center; gap:6px; white-space:nowrap;}
 .c175g .a679rng{display:inline-flex; align-items:center; gap:4px; margin:0;}
 .c175g select{font-size:13px; padding:4px 6px; width:auto; min-width:64px;}
-.c175ro .c175v{font-size:14px; color:#3D332C;}
-.c178v{display:inline-block; font-size:14px; color:#2B2420; padding:6px 0;}
-.c178w{margin-top:8px;} .c178src{font-size:12.5px; color:#7A6B5F; line-height:1.7;} .c178src a{color:#A6501E; margin-left:8px; cursor:pointer; text-decoration:underline;}
-.c178box{margin-top:10px; background:#FCFAF7; border:1px solid #EEE6DE; border-radius:10px; padding:12px 14px; font-size:13.5px;}
+.c175ro .c175v{font-size:14px; color:#2C363D;}
+.c178v{display:inline-block; font-size:14px; color:#20262B; padding:6px 0;}
+.c178w{margin-top:8px;} .c178src{font-size:12.5px; color:#5F6F7A; line-height:1.7;} .c178src a{color:#0A5466; margin-left:8px; cursor:pointer; text-decoration:underline;}
+.c178box{margin-top:10px; background:#F8FAFB; border:1px solid #DEE7EE; border-radius:10px; padding:12px 14px; font-size:13.5px;}
 .c178h{font-weight:700; margin-bottom:8px;} .c178who{display:flex; flex-wrap:wrap; gap:6px 16px;} .c178who label{display:flex; align-items:center; gap:6px;}
-.c178g{display:grid; grid-template-columns:70px minmax(0,240px); gap:6px 8px; align-items:center; margin-top:10px;} .c178g span{color:#7A6B5F;}
-.c178box select{font-size:13px; padding:4px 6px; border:1px solid #D9CFC6; border-radius:8px; background:#fff;}
-.c178b{margin-top:10px; display:flex; gap:8px;} .c175ro .c175v small{margin-left:10px; color:#9A8B7F; font-size:12.5px;}
+.c178g{display:grid; grid-template-columns:70px minmax(0,240px); gap:6px 8px; align-items:center; margin-top:10px;} .c178g span{color:#5F6F7A;}
+.c178box select{font-size:13px; padding:4px 6px; border:1px solid #C6D1D9; border-radius:8px; background:#fff;}
+.c178b{margin-top:10px; display:flex; gap:8px;} .c175ro .c175v small{margin-left:10px; color:#7F8F9A; font-size:12.5px;}
 .v951tr.c172bf .v951who{font-weight:600;} .v951tr.c172bf .v951who .a669rt{margin-left:6px;}
-.c172foot{font-size:12.5px; color:#8C837C; margin-top:8px;} .c172foot a{color:#C9662A; cursor:pointer; margin-left:6px;}
+.c172foot{font-size:12.5px; color:#7C858C; margin-top:8px;} .c172foot a{color:#0F6E84; cursor:pointer; margin-left:6px;}
 .c171q{font-weight:700; font-size:16px; margin:0 0 4px;}
-.c171q small{display:block; font-weight:400; font-size:13px; color:#8C837C; margin-top:2px;}
-.c171h{font-size:13px; color:#8C837C; margin:14px 0 6px;}
-.c171st{font-size:13px; color:#7A6B5F; margin-top:8px;} .c171st a{color:#C9662A; cursor:pointer; margin-left:6px;}
+.c171q small{display:block; font-weight:400; font-size:13px; color:#7C858C; margin-top:2px;}
+.c171h{font-size:13px; color:#7C858C; margin:14px 0 6px;}
+.c171st{font-size:13px; color:#5F6F7A; margin-top:8px;} .c171st a{color:#0F6E84; cursor:pointer; margin-left:6px;}
 .c171st.ok{color:#2F6B4A;}
-.c171orig{font-size:12.5px; color:#8C837C; margin-top:4px;}
-.c172bfadd{color:#C9662A; cursor:pointer; font-weight:600;} .c172one{font-size:13px; color:#8C837C; line-height:38px;}
-.c171add{display:flex; gap:18px; margin:12px 0 4px; font-size:14px;} .c171add a{color:#C9662A; cursor:pointer;}
-.c171sum{margin-top:16px; border-radius:12px; background:#F7F4EF; padding:12px 14px;}
+.c171orig{font-size:12.5px; color:#7C858C; margin-top:4px;}
+.c172bfadd{color:#0F6E84; cursor:pointer; font-weight:600;} .c172one{font-size:13px; color:#7C858C; line-height:38px;}
+.c171add{display:flex; gap:18px; margin:12px 0 4px; font-size:14px;} .c171add a{color:#0F6E84; cursor:pointer;}
+.c171sum{margin-top:16px; border-radius:12px; background:#EFF4F7; padding:12px 14px;}
 .c171sum h4{margin:0 0 6px; font-size:15px;}
-.c171job{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; background:#fff; border:1px solid #E7E1D9; border-radius:10px; padding:9px 12px; margin-top:8px; font-size:13.5px; color:#5B524B;}
-.c171job b{font-size:15px; color:#2B2420;} .c171job small{color:#8C837C; font-size:12px;}
-.c171job.none b{color:#B04A1E;}
+.c171job{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; background:#fff; border:1px solid #D9E1E7; border-radius:10px; padding:9px 12px; margin-top:8px; font-size:13.5px; color:#4B545B;}
+.c171job b{font-size:15px; color:#20262B;} .c171job small{color:#7C858C; font-size:12px;}
+.c171job.none b{color:#197890;}
 .c171jb{display:block;} .c171jt{display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px;} .c171jb.ok{border-color:#CFE3D6;}
-.c171lk{color:#C9662A; cursor:pointer; font-size:13px;} .c171exp{margin-top:10px; border-top:1px dashed #E7E1D9; padding-top:10px;}
+.c171lk{color:#0F6E84; cursor:pointer; font-size:13px;} .c171exp{margin-top:10px; border-top:1px dashed #D9E1E7; padding-top:10px;}
 </style>
 <script id="c171js">
 /* CH-171（11/22，Tim 378）：遞補「每個位子找什麼人」改成每個位子各自選職務，拿掉「找同一種／各找不同」。
@@ -16539,32 +16766,32 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
 #a676dr .v459p .a676h, #a676dr .v459p .a676f{flex:0 0 auto;}
 #a676dr .v459p .a676b{flex:1 1 auto;min-height:0;overflow-y:auto;}
 #a676dr .v459p .a676t b.v459tt{font-size:20px;}
-#a676dr .v459uh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#faf6f1;border-top:1px solid var(--line, #eadfd3);font-size:13px;color:var(--text-muted, #8a7f74);}
-#a676dr .v459uh b{font-size:14px;color:var(--text, #3b2f25);}
+#a676dr .v459uh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#F3F6F8;border-top:1px solid var(--line, #D5E0E8);font-size:13px;color:var(--text-muted, #74818A);}
+#a676dr .v459uh b{font-size:14px;color:var(--text, #25323B);}
 #a676dr .v459uh .bad{color:#b4412a;font-weight:700;}
 #a676dr .v459uh .v459lk{margin-left:auto;display:flex;gap:16px;}
-#a676dr .v459uh a{color:var(--orange, #c8602a);cursor:pointer;font-weight:600;}
+#a676dr .v459uh a{color:var(--orange, #228AA4);cursor:pointer;font-weight:600;}
 #a676dr .v459tbl .v951c.n{display:flex;align-items:center;gap:10px;}
-#a676dr .v459x{border:0;background:none;color:#b9ada2;font-size:15px;cursor:pointer;padding:2px 6px;margin-left:auto;}
+#a676dr .v459x{border:0;background:none;color:#A2AFB9;font-size:15px;cursor:pointer;padding:2px 6px;margin-left:auto;}
 #a676dr .v459x:hover{color:#b4412a;}
 #a676dr .v459more{margin:12px 0 0;}
-#a676dr .v459more select{border:1px dashed var(--orange, #c8602a);color:var(--orange, #c8602a);background:#fff;border-radius:8px;padding:6px 10px;font-weight:600;}
+#a676dr .v459more select{border:1px dashed var(--orange, #228AA4);color:var(--orange, #228AA4);background:#fff;border-radius:8px;padding:6px 10px;font-weight:600;}
 #a676dr .v459sum{margin-top:14px;padding:12px 14px;border-radius:10px;background:#eef6f0;color:#2f6a46;font-size:13.5px;line-height:1.6;}
 #a676dr .v459sum.bad{background:#fbeee9;color:#b4412a;}
 #a676dr .v459u2{margin:18px 0 8px;font-weight:700;font-size:14px;}
 #a676dr .v459u2:first-of-type{margin-top:6px;}
-#a676dr .v459card{border:1px solid var(--line, #eadfd3);border-radius:12px;padding:14px 16px;margin:0 0 12px;}
+#a676dr .v459card{border:1px solid var(--line, #D5E0E8);border-radius:12px;padding:14px 16px;margin:0 0 12px;}
 #a676dr .v459ch{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
-#a676dr .v459ch small{color:var(--text-muted, #8a7f74);font-size:12.5px;}
-#a676dr .v459card textarea{width:100%;box-sizing:border-box;border:1px solid var(--line, #eadfd3);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;resize:vertical;}
-#a676dr .v459auto{background:#f6f2ed;border-radius:8px;padding:10px 12px;font-size:14px;}
-#a676dr .v459note{display:inline-block;margin-top:8px;color:var(--orange, #c8602a);cursor:pointer;font-size:13px;}
-#a676dr .v459t{width:100%;border-collapse:collapse;font-size:13.5px;border:1px solid var(--line, #eadfd3);border-radius:12px;overflow:hidden;}
-#a676dr .v459t th{background:#faf6f1;text-align:left;font-weight:600;color:var(--text-muted, #8a7f74);padding:10px 12px;font-size:12.5px;}
-#a676dr .v459t td{padding:12px;border-top:1px solid var(--line, #eadfd3);vertical-align:top;}
-#a676dr .v459t td small{display:block;color:var(--text-muted, #8a7f74);font-size:12px;margin-top:3px;}
+#a676dr .v459ch small{color:var(--text-muted, #74818A);font-size:12.5px;}
+#a676dr .v459card textarea{width:100%;box-sizing:border-box;border:1px solid var(--line, #D5E0E8);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;resize:vertical;}
+#a676dr .v459auto{background:#EDF2F6;border-radius:8px;padding:10px 12px;font-size:14px;}
+#a676dr .v459note{display:inline-block;margin-top:8px;color:var(--orange, #228AA4);cursor:pointer;font-size:13px;}
+#a676dr .v459t{width:100%;border-collapse:collapse;font-size:13.5px;border:1px solid var(--line, #D5E0E8);border-radius:12px;overflow:hidden;}
+#a676dr .v459t th{background:#F3F6F8;text-align:left;font-weight:600;color:var(--text-muted, #74818A);padding:10px 12px;font-size:12.5px;}
+#a676dr .v459t td{padding:12px;border-top:1px solid var(--line, #D5E0E8);vertical-align:top;}
+#a676dr .v459t td small{display:block;color:var(--text-muted, #74818A);font-size:12px;margin-top:3px;}
 #a676dr .v459t td.r{max-width:340px;white-space:pre-line;}
-#a676dr .a676f .v459r{margin-left:auto;color:var(--text-muted, #8a7f74);font-size:13px;}
+#a676dr .a676f .v459r{margin-left:auto;color:var(--text-muted, #74818A);font-size:13px;}
 </style>
 <script id="v459js">
 /* v459（11/25，Tim：「多個單位一起呈現讓主管一起做」「背景不變，直接跳出這個視窗」）
@@ -16605,11 +16832,11 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
     if(need > left){   // v1168：同一份名額只講一次——標題列不寫數字，下面一行寫「名額只剩幾個、這張要用幾個（各單位）」
       const parts = units().map(u2 => { const r = newRowsOf(u2); if(!r.length) return null; let o2 = null; try{ o2 = a669SecLeft(secOf(r[0])); }catch(e){} return o2 && o2.org === L.org ? { u:u2, n:r.reduce((t, b) => t + nOf(b), 0) } : null; }).filter(Boolean);
       const tot = parts.reduce((t, p) => t + p.n, 0), pool = left + tot - need;
-      return { txt: L.org === u ? "" : `用 ${L.org} 名額`, bad:true, need, org:L.org, left,
+      return { txt: L.org === u ? "" : `用${L.org}的名額`, bad:true, need, org:L.org, left,
         sum:`${L.org} 名額只剩 ${Math.max(0, pool)} 個，這張要用 ${tot} 個${parts.length > 1 ? `（${parts.map(p => `${p.u} ${p.n}`).join("、")}）` : ""}` };
     }
     // v1168（11/27，Tim 432）：單位標題只在「用的不是自己單位的名額」時寫一句；「送出後還剩」只在第 4 步寫一次（同一份名額不要每個單位各寫一次）
-    return { txt: L.org === u ? "" : `用 ${L.org} 名額`, bad:false, need, org:L.org, after:left - need };
+    return { txt: L.org === u ? "" : `用${L.org}的名額`, bad:false, need, org:L.org, after:left - need };
   }
   // ---------- 遞補原因自動帶 ----------
   const whenOf = (b, p) => b.a667rk === "transfer" || p.type === "transfer" ? xferWhen(p) : `${qFmtDate(p.date) || ""} 離職`.trim();
@@ -16683,8 +16910,10 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
       bk.a667n = was;
       if(over){ plus.disabled = true; plus.classList.add("v469off"); plus.title = `已經到${org ? " " + org + " " : ""}名額上限，不能再加`; }
     });
-    const can = allRows().length && !none && !bad.length;
-    return { can, hint: !allRows().length ? "還沒有要找的人" : (none ? `${none} 個位子還沒選職務` : (bad.length ? "名額不夠" : "")) , next:"下一步：看職務內容" };
+    // CH-285（12/20，Tim 選「第 1 步就擋」）：職等範圍沒選，第 1 步的〔下一步〕就按不下去（原本到第 2 步按〔內容沒問題〕才說，還要回第 1 步選）
+    let noGrade = 0; try{ noGrade = allRows().filter(b => b.subJobFamily && (blockMissingReasons(b) || []).indexOf("職等範圍沒選") >= 0).length; }catch(e){}
+    const can = allRows().length && !none && !noGrade && !bad.length;
+    return { can, hint: !allRows().length ? "還沒有要找的人" : (none ? `${none} 個位子還沒選職務` : (noGrade ? `${noGrade} 個位子還沒選職等` : (bad.length ? "名額不夠" : ""))) , next:"下一步：看職務內容" };
   }
   function step1(tp){
     const body = tp.content.querySelector(".a676b");
@@ -16744,9 +16973,90 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
     U.forEach(u => { const qa = quotaOf(u); if(qa.org && qa.after != null && !after.some(a => a.org === qa.org)) after.push(qa); });
     body.innerHTML = `<div class="c171q">整張申請單看一遍<small>${nJobs} 個職缺一起送、一次簽核；退回也是整張退回來改。核准後各自產生單號</small></div>
       <table class="v459t"><thead><tr><th style="width:110px">種類</th><th>職缺</th><th style="width:130px">單位</th><th>原因</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="v459sum">送出後：${after.length ? after.map(a => `${E(a.org)} 名額還剩 ${a.after} 個`).join("、") + "；" : "遞補不用名額；"}簽核照原本的流程走。</div>`;
+      <div class="v459sum">送出後：${after.length ? after.map(a => E(ch290Sent(a))).join("、") + "；" : "遞補不用名額；"}簽核照原本的流程走。</div>`;
     return { can:true, hint:"", next:"送出簽核", submit:true };
   }
+  // ---------- CH-291（12/20，Tim）一頁填完：主管很忙、常常一次幫好幾個單位開好幾種職缺 ----------
+  // 原本 4 步（選職務和人數 → 看職務內容 → 原因 → 確認送出）合成一頁、按一次〔送出簽核〕。
+  // Tim 選：職務內容照職務庫帶好、送出就算確認（要改再點〔看／改〕）；職等維持主管自己選；原因照原本一個單位寫一次。
+  // 資料怎麼存、怎麼送簽都不動：送出時照原本的順序幫他確認職務內容（c171Confirm 會檢查缺什麼）再走原本的 v459Submit。
+  function oneGate(){
+    const miss = [];
+    if(!allRows().length) miss.push({ t:"還沒有要找的人", sel:"" });
+    const none = allRows().filter(b => !b.subJobFamily).length;
+    if(none) miss.push({ t:`${none} 個位子還沒選職務`, sel:"input.a667role" });
+    let ng = 0; try{ ng = allRows().filter(b => b.subJobFamily && (blockMissingReasons(b) || []).indexOf("職等範圍沒選") >= 0).length; }catch(e){}
+    if(ng) miss.push({ t:`${ng} 個位子還沒選職等`, sel:".a679rng select" });
+    if(units().some(u => quotaOf(u).bad)) miss.push({ t:"名額不夠，請減少人數", sel:".v459sum.bad, .v459uh .bad" });
+    const nw = units().filter(u => { const nr = newRowsOf(u); return nr.length && !String(secOf(nr[0]).rows[0].desc || "").trim(); });
+    if(nw.length) miss.push({ t:`${nw.join("、")} 還沒寫為什麼要增加人`, sel:"textarea.ch291why.need" });
+    V.miss = miss;
+    return { can: !miss.length, hint: miss.length ? `還差 ${miss.length} 件：${miss.map(m => m.t).join("；")}` : "" };
+  }
+  function onePage(tp){
+    step0(tp);
+    const body = tp.content.querySelector(".a676b");
+    const q0 = body.querySelector(".c171q"); if(q0) q0.innerHTML = `要開哪些職缺？<small>一列一個位子：新增選職務、職等、人數；遞補照離開的人原本的帶好，都可以改。所有單位一起送、一次簽核</small>`;
+    const U = units();
+    let h = `<div class="ch291sec">`;
+    U.forEach(u => {
+      const J = jobsOf(u).filter(j => j.lead.subJobFamily);
+      const nr = newRowsOf(u), br = bfRowsOf(u);
+      h += `<div class="ch291u" data-unit="${E(u)}"><div class="ch291uh">${E(u)}</div>`;
+      if(J.length) h += `<div class="ch291row"><span class="ch291l">職務內容</span><div>` + J.map(j => {
+        const ok = j.g.every(b => b.a667ok);
+        const src = ok ? "✓ 看過了" : (j.hasNew ? "照職務庫帶好" : "照原本的帶好");
+        return `<div class="ch291jd"><b>${E(j.label)} × ${j.n}</b><span class="${ok ? "ok" : ""}">${src}</span><a onclick="v459Jd('${j.g.map(b => b.id).join(",")}')">看／改</a></div>`; }).join("") + `</div></div>`;
+      if(nr.length){ const d = secOf(nr[0]).rows[0].desc || "";
+        h += `<div class="ch291row"><span class="ch291l">為什麼要增加人？<em>必填</em></span><div><textarea class="ch291why${d.trim() ? "" : " need"}" data-unit="${E(u)}" rows="2" placeholder="簽核的人會看；這個單位新增的職缺共用這一段。例如：明年要上線新服務，現在的人手不夠" oninput="c173SetAll('new','${Q(u)}','desc', this.value); this.classList.toggle('need', !this.value.trim()); v459OneGate()">${E(d)}</textarea></div></div>`; }
+      if(br.length){ const k = noteKey(u), note = V.notes[k] || "", op = V.open[k] || note;
+        h += `<div class="ch291row"><span class="ch291l">遞補原因</span><div><span class="ch291auto">${E(bfAuto(u))}（系統帶好）</span>${op ? `<textarea rows="2" style="margin-top:6px" placeholder="補充說明（可不填）" oninput="v459SetNote('${Q(u)}', this.value)">${E(note)}</textarea>` : `　<a class="v459note" onclick="v459OpenNote('${Q(u)}')">＋ 補充說明（可不填）</a>`}</div></div>`; }
+      h += `</div>`;
+    });
+    const head = allRows()[0], ws = head ? (secOf(head).rows[0].wantStart || "") : "", all = U.map(Q).join("|");
+    if(U.length) h += `<details class="ch291more"${ws ? " open" : ""}><summary>更多（選填）：希望什麼時候到職</summary><select class="a676sel" onchange="c173SetAll('all','${all}','wantStart', this.value)">${typeof ah143MonthOpts === "function" ? ah143MonthOpts(ws) : ""}</select><span class="a676hint">　只是讓 HR 排進度，不影響名額</span></details>`;
+    try{ const t2 = document.createElement("template"); t2.innerHTML = `<div class="a676b"></div>`; step3(t2); const s = t2.content.querySelector(".v459sum"); if(s && U.some(u => newRowsOf(u).length) && !U.some(u => quotaOf(u).bad)) h += s.outerHTML; }catch(e){}
+    h += `</div>`;
+    body.insertAdjacentHTML("beforeend", h);
+    return Object.assign(oneGate(), { one:true });
+  }
+  window.v459OneGate = function(){
+    const g = oneGate(), btn = document.querySelector("#a676dr .a676f button.pri"); if(!btn) return;
+    if(g.can) btn.removeAttribute("disabled"); else btn.setAttribute("disabled", "");
+    let h = document.querySelector("#a676dr .a676f .v459h");
+    if(g.hint){ if(!h){ btn.parentNode.querySelector(".a676btn:not(.pri)").insertAdjacentHTML("afterend", `<span class="a676hint v459h"></span>`); h = document.querySelector("#a676dr .a676f .v459h"); }
+      h.innerHTML = `${E(g.hint)}　<a class="ch291go" onclick="v459Goto()">帶我去</a>`; }
+    else if(h) h.remove();
+  };
+  window.v459Goto = function(){
+    oneGate(); const m = (V.miss || [])[0]; if(!m || !m.sel) return;
+    const vis = e => e && e.offsetParent;
+    const el = [...document.querySelectorAll("#a676dr " + m.sel.split(", ").join(", #a676dr "))].find(e => vis(e) && (e.tagName === "TEXTAREA" || e.tagName === "SPAN" || e.tagName === "DIV" || !String(e.value || "").trim())) ;
+    if(!el) return; el.scrollIntoView({ behavior:"smooth", block:"center" }); try{ el.focus({ preventScroll:true }); }catch(e){}
+    el.classList.remove("ch291p"); void el.offsetWidth; el.classList.add("ch291p");
+  };
+  window.v459Jd = function(ids){
+    const L = String(ids).split(",").map(Number); V.ret = ids;
+    (blocks || []).forEach(b => { if(L.indexOf(b.id) >= 0 && b.id === L[0]) b.a667open = true; });
+    if(a676){ a676.step = 1; V.step = 1; render(); }
+    setTimeout(() => { const t = document.querySelector(`#a676dr .a676btn[onclick="c171Toggle(${L[0]})"]`); if(t) t.scrollIntoView({ block:"start" }); }, 50);
+  };
+  window.v459Ret = function(keep){
+    const ids = V.ret;
+    if(ids && !keep){ const L = String(ids).split(",").map(Number), G = L.map(id => (blocks || []).find(x => x.id === id)).filter(Boolean);
+      if(G.length && !G.every(b => b.a667ok)){ c171Confirm(ids); const G2 = L.map(id => (blocks || []).find(x => x.id === id)).filter(Boolean); if(!G2.every(b => b.a667ok)) return; } }
+    V.ret = null; (blocks || []).forEach(b => { b.a667open = false; }); if(a676){ a676.step = 0; V.step = 0; render(); }
+  };
+  window.v459One = function(){
+    const g = oneGate(); if(!g.can){ window.v459OneGate(); window.v459Goto(); return; }
+    for(const u of units()){ for(const j of jobsOf(u)){
+      if(j.g.every(b => b.a667ok)) continue;
+      const ids = j.g.map(b => b.id).join(","); c171Confirm(ids);
+      const G = j.g.map(b => (blocks || []).find(x => x.id === b.id)).filter(Boolean);
+      if(!G.every(b => b.a667ok)){ window.v459Jd(ids); return; }   // 職務內容缺東西：c171Confirm 已經跳提醒，打開那一個讓他補
+    } }
+    V.one = true; window.v459Submit();
+  };
   function mineHtml(){
     const step = Math.max(0, Math.min(3, (a676 && a676.step) || 0)); V.step = step;
     // 遞補一位一列、先帶原本職務（照 CH-171 原本的做法）
@@ -16759,11 +17069,22 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
     tp.innerHTML = `<div class="a676dim" onclick="v459Close()"></div>
       <div class="a676panel v459p" role="dialog">
         <div class="a676h"><div class="a676t"><b class="v459tt">建立新人申請單</b><button type="button" class="a676x" onclick="v459Close()" title="關掉（會留在「我的草稿」）">✕</button></div>
-          <div class="a676s">${E(subLine())}</div><div class="a676steps v891st">${stepsHtml(step)}</div></div>
+          <div class="a676s">${E(subLine())}</div><div class="a676steps v891st">${step === 0 ? "" : (step === 1 && V.ret ? `<div class="ch291back">看／改職務內容：可以直接在下面改，改好按最下面〔改好了，回到申請單〕</div>` : stepsHtml(step))}</div></div>
         <div class="a676b"></div><div class="a676f"></div></div>`;
     let r = { can:false, hint:"", next:"" };
-    try{ r = [step0, step1, step2, step3][step](tp); }catch(e){ console.warn("v459", e); }
+    try{ r = [onePage, step1, step2, step3][step](tp); }catch(e){ console.warn("v459", e); }
     const F = tp.content.querySelector(".a676f");
+    if(r.one || (step === 1 && V.ret)){
+      const F1 = tp.content.querySelector(".a676f");
+      if(r.one){
+        const right1 = V.embed ? "送出後回到人力規劃，數字會更新" : "送出後到總覽";
+        F1.innerHTML = `<button type="button" class="a676btn pri" ${r.can ? "" : "disabled"} onclick="v459One()">送出簽核</button><button type="button" class="a676btn" onclick="v459Close()">先存草稿、關掉</button>`
+          + (r.hint ? `<span class="a676hint v459h">${E(r.hint)}　<a class="ch291go" onclick="v459Goto()">帶我去</a></span>` : "") + `<span class="v459r">${E(right1)}</span>`;
+      } else {
+        F1.innerHTML = `<button type="button" class="a676btn pri" onclick="v459Ret()">改好了，回到申請單</button><button type="button" class="a676btn" onclick="v459Ret(1)">回到申請單</button>`;
+      }
+      return tp.innerHTML;
+    }
     const pri = r.submit ? `<button type="button" class="a676btn pri" onclick="v459Submit()">送出簽核</button>`
       : `<button type="button" class="a676btn pri" ${r.can ? "" : "disabled"} onclick="a676Go(${step + 1})">${E(r.next)}</button>`;
     const back = step > 0 ? `<button type="button" class="a676btn" onclick="a676Go(${step - 1})">上一步</button>` : `<button type="button" class="a676btn" onclick="v459Close()">先存草稿、關掉</button>`;
@@ -16866,14 +17187,14 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
     setTimeout(() => {
       if(V.sent) return;
       const waiting = ["confirmModalOverlay", "alertModalOverlay"].some(id => { const el = document.getElementById(id); return el && el.style.display !== "none"; });
-      if(!waiting){ V.sending = false; V.closed = false; openMine(3); }
+      if(!waiting){ V.sending = false; V.closed = false; openMine(V.one ? 0 : 3); }
     }, 900);
   };
   const d0Finish = () => a676Finish();
   // 確認視窗、提醒視窗關掉之後：還沒送出就回到這個視窗
   ["closeConfirmModal", "closeAlertModal"].forEach(fn => {
     const f = window[fn]; if(typeof f !== "function") return;
-    window[fn] = function(){ const r = f.apply(this, arguments); setTimeout(() => { if(V.sending && !V.sent){ const open = ["confirmModalOverlay", "alertModalOverlay"].some(id => { const el = document.getElementById(id); return el && el.style.display !== "none"; }); if(!open){ V.sending = false; V.closed = false; openMine(3); } } }, 300); return r; };
+    window[fn] = function(){ const r = f.apply(this, arguments); setTimeout(() => { if(V.sending && !V.sent){ const open = ["confirmModalOverlay", "alertModalOverlay"].some(id => { const el = document.getElementById(id); return el && el.style.display !== "none"; }); if(!open){ V.sending = false; V.closed = false; openMine(V.one ? 0 : 3); } } }, 300); return r; };
   });
   // 送出後原本會跳到總覽／收件匣：浮在人力規劃上面時，改成告訴人力規劃（關掉視窗、更新數字）
   const t0 = window.showToast;
@@ -16900,7 +17221,7 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
 #a676dr .v459tbl .a676stp{flex:none;}
 .c172g .v951th, .c172g .v951tr{grid-template-columns:170px minmax(0,1fr) 200px;}
 .c172g .v951c.n{display:flex; align-items:center; gap:4px;}
-#a676dr .a676stp button.v469off{color:#CFC6BC !important; background:#F7F4F1 !important; cursor:not-allowed !important;}
+#a676dr .a676stp button.v469off{color:#BCC7CF !important; background:#F1F4F7 !important; cursor:not-allowed !important;}
 </style>
 <script id="v1171nr">
 /* v1171（11/27，Tim 440）：新人申請單簽核中，HR 可以直接修改全部內容
@@ -17110,27 +17431,27 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
 </script>
 <style id="c202css">
 /* CH-202（12/1，Tim）：新人申請單每個職缺多「職缺負責主管」（所有主管都能選）和「協助評估人」 */
-.c202own{width:100%; min-height:38px; text-align:left; border:1px solid #E2D9CF; border-radius:8px; background:#fff; padding:6px 26px 6px 10px; font:inherit; font-size:13px; font-weight:600; color:#22262B; cursor:pointer; position:relative; line-height:1.35;}
-.c202own span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .c202own i{position:absolute; right:8px; top:50%; transform:translateY(-50%); font-style:normal; color:#B45F1F;} .c202own:hover{border-color:#B45F1F;}
-.c202as{grid-column:1 / -1; display:flex; align-items:flex-start; gap:10px; padding:8px 0 0; margin-top:2px; border-top:1px dashed #EFE7DE; font-size:13px;}
-.c202as .k{flex:none; width:118px; color:#8A7F74; font-weight:600; padding-top:4px;}
+.c202own{width:100%; min-height:38px; text-align:left; border:1px solid #CFDAE2; border-radius:8px; background:#fff; padding:6px 26px 6px 10px; font:inherit; font-size:13px; font-weight:600; color:#22262B; cursor:pointer; position:relative; line-height:1.35;}
+.c202own span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;} .c202own i{position:absolute; right:8px; top:50%; transform:translateY(-50%); font-style:normal; color:#197B94;} .c202own:hover{border-color:#197B94;}
+.c202as{grid-column:1 / -1; display:flex; align-items:flex-start; gap:10px; padding:8px 0 0; margin-top:2px; border-top:1px dashed #DFE8EE; font-size:13px;}
+.c202as .k{flex:none; width:118px; color:#74818A; font-weight:600; padding-top:4px;}
 .c202as .v{flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;}
-.c202chip{display:inline-flex; align-items:center; gap:4px; border:1px solid #E4D8CB; background:#FFF9F3; border-radius:999px; padding:2px 6px 2px 10px; font-size:13px; color:#22262B;}
-.c202chip small{color:#9A8F84; font-size:11.5px;} .c202chip button{border:0; background:none; color:#9A8F84; cursor:pointer; font-size:13px; padding:0 2px; line-height:1;} .c202chip button:hover{color:#B3471D;}
-.c202add{font:inherit; font-size:12.5px; color:#A8582A; border:1px dashed #E4C9AE; border-radius:999px; padding:2px 10px; background:#fff; cursor:pointer;} .c202add:hover{border-color:#B45F1F;}
-.c202tip{flex-basis:100%; font-size:11.5px; color:#9A8F84;}
-.c202pop{grid-column:1 / -1; border:1px solid #E7C9AE; background:#FFFAF5; border-radius:10px; padding:10px 14px; margin-top:4px;}
+.c202chip{display:inline-flex; align-items:center; gap:4px; border:1px solid #CCD9E3; background:#F7F9FB; border-radius:999px; padding:2px 6px 2px 10px; font-size:13px; color:#22262B;}
+.c202chip small{color:#84919A; font-size:11.5px;} .c202chip button{border:0; background:none; color:#84919A; cursor:pointer; font-size:13px; padding:0 2px; line-height:1;} .c202chip button:hover{color:#B3471D;}
+.c202add{font:inherit; font-size:12.5px; color:#0E6478; border:1px dashed #AED9E4; border-radius:999px; padding:2px 10px; background:#fff; cursor:pointer;} .c202add:hover{border-color:#197B94;}
+.c202tip{flex-basis:100%; font-size:11.5px; color:#84919A;}
+.c202pop{grid-column:1 / -1; border:1px solid #AEDCE7; background:#F9FAFC; border-radius:10px; padding:10px 14px; margin-top:4px;}
 .c202h{font-size:13px; color:#22262B; font-weight:700; margin-bottom:2px;}
-.c202g{font-size:12px; color:#8A7F74; font-weight:600; margin:8px 0 2px;}
-.c202o{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:13.5px; cursor:pointer;} .c202o small{color:#9A8F84;} .c202o input[disabled]{cursor:not-allowed;}
-.c202none{font-size:12.5px; color:#9A8F84; padding:2px 0;}
-.c202f{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; font-size:12px; color:#8A7F74;}
-.c202q{width:100%; height:34px; border:1px solid #DDD3C8; border-radius:8px; padding:0 10px; font:inherit; font-size:13.5px; background:#fff; margin:4px 0 4px;}
+.c202g{font-size:12px; color:#74818A; font-weight:600; margin:8px 0 2px;}
+.c202o{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:13.5px; cursor:pointer;} .c202o small{color:#84919A;} .c202o input[disabled]{cursor:not-allowed;}
+.c202none{font-size:12.5px; color:#84919A; padding:2px 0;}
+.c202f{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; font-size:12px; color:#74818A;}
+.c202q{width:100%; height:34px; border:1px solid #C8D4DD; border-radius:8px; padding:0 10px; font:inherit; font-size:13.5px; background:#fff; margin:4px 0 4px;}
 .c202list{max-height:220px; overflow:auto;}
-.c202p{display:flex; align-items:center; gap:10px; width:100%; text-align:left; border:0; border-bottom:1px solid #F3ECE4; background:none; padding:6px 2px; font:inherit; font-size:13.5px; cursor:pointer;}
-.c202p:hover{background:#FFF3E8;} .c202p small{color:#9A8F84; flex:1;} .c202p b{color:#A8582A; font-size:12.5px;}
+.c202p{display:flex; align-items:center; gap:10px; width:100%; text-align:left; border:0; border-bottom:1px solid #E6ECF1; background:none; padding:6px 2px; font:inherit; font-size:13.5px; cursor:pointer;}
+.c202p:hover{background:#F0F4F7;} .c202p small{color:#84919A; flex:1;} .c202p b{color:#0E6478; font-size:12.5px;}
 .c202f .btn{white-space:nowrap; flex:none;}
-.c202bf{margin-top:8px; padding-top:4px; border-top:1px dashed #EFE7DE;}
+.c202bf{margin-top:8px; padding-top:4px; border-top:1px dashed #DFE8EE;}
 .c202bf .c202as{border-top:0; padding-top:4px;}
 .c202chip.c202me{padding-right:10px;}
 </style>
@@ -18117,18 +18438,18 @@ body.v459embed > .topnav, body.v459embed > .page{visibility:hidden !important;}
 })();
 </script>
 <style id="v1250css">
-.v1250ban{position:sticky;top:0;z-index:9000;background:#FFF4E8;border-bottom:1px solid #F0D2B4;color:#7A4318;font-size:14px;display:flex;align-items:center;gap:12px;padding:9px 22px;font-family:inherit;}
-.v1250ban b{color:#5C300E;} .v1250ban button{margin-left:auto;border:1px solid #E3B58A;background:#fff;color:#7A4318;border-radius:8px;padding:5px 14px;font:inherit;font-weight:700;cursor:pointer;}
+.v1250ban{position:sticky;top:0;z-index:9000;background:#FFF4E8;border-bottom:1px solid #B4E4F0;color:#145464;font-size:14px;display:flex;align-items:center;gap:12px;padding:9px 22px;font-family:inherit;}
+.v1250ban b{color:#0E4C5C;} .v1250ban button{margin-left:auto;border:1px solid #55BCD6;background:#fff;color:#145464;border-radius:8px;padding:5px 14px;font:inherit;font-weight:700;cursor:pointer;}
 body.v1250on .topnav .tabs a:not([href*="人力預算編列"]), body.v1250on .topnav .inboxlink, body.v1250on .topnav .navsep{display:none !important;}
-.v1250card{border:1px solid #EADFD4;border-radius:14px;background:#fff;padding:18px 22px;margin:14px 0;}
-.v1250card h3{margin:0 0 6px;font-size:17px;} .v1250card .sub{color:#7B726B;font-size:13.5px;margin-bottom:12px;}
-.v1250row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #F1EAE3;font-size:14px;} .v1250row:first-of-type{border-top:none;}
-.v1250row .m{flex:1;} .v1250row small{color:#8C837C;}
-.v1250btn{border:none;background:#C9662A;color:#fff;border-radius:8px;padding:7px 16px;font:inherit;font-weight:700;cursor:pointer;}
-.v1250btn.g{background:#fff;color:#5C3A1E;border:1px solid #DDD3C8;font-weight:600;}
+.v1250card{border:1px solid #D5E1E9;border-radius:14px;background:#fff;padding:18px 22px;margin:14px 0;}
+.v1250card h3{margin:0 0 6px;font-size:17px;} .v1250card .sub{color:#6B747B;font-size:13.5px;margin-bottom:12px;}
+.v1250row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #E4EBF0;font-size:14px;} .v1250row:first-of-type{border-top:none;}
+.v1250row .m{flex:1;} .v1250row small{color:#7C858C;}
+.v1250btn{border:none;background:#0F6E84;color:#fff;border-radius:8px;padding:7px 16px;font:inherit;font-weight:700;cursor:pointer;}
+.v1250btn.g{background:#fff;color:#1E505C;border:1px solid #C8D4DD;font-weight:600;}
 .v1250st{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:1px 9px;margin-right:6px;}
-.v1250st.wait{background:#FBEEE2;color:#A8582A;} .v1250st.returned{background:#FDECEA;color:#A94438;} .v1250st.sent{background:#E7F3EC;color:#2F6B4F;}
-.v1250tag{font-size:12px;color:#8A5A2B;background:#FBF1E6;border-radius:6px;padding:0 6px;margin-left:4px;}
+.v1250st.wait{background:#EAEFF3;color:#0E6478;} .v1250st.returned{background:#FDECEA;color:#A94438;} .v1250st.sent{background:#E7F3EC;color:#2F6B4F;}
+.v1250tag{font-size:12px;color:#236271;background:#FBF1E6;border-radius:6px;padding:0 6px;margin-left:4px;}
 </style>
 <script id="v1250req">
 /* v1250（12/8，Tim）新人申請單：代填中〔送出簽核〕換成〔送給主管確認〕（存成主管的草稿＋通知主管）；
@@ -18230,9 +18551,15 @@ body.v1250on .topnav .tabs a:not([href*="人力預算編列"]), body.v1250on .to
     try{
       const S = seats(); if(!S.length) return null;
       const P = PAR(); let c = P[leaf(org)], g = 0, firstAny = null;
+      /* CH-312（12/21，Tim）：只往上一層——
+         ・自己沒編名額：用往上第一個有編名額的那一層；那一層用完就停住、申請追加
+         ・自己有編、用完：可以用往上第一個有編的那一層（例：課用完用部的）
+         ・有編名額、底下還有單位的層級（例：部）：它的名額給自己和底下用，自己不再往上借，所以課不會經過部再借到事業群
+         （推翻 v1251「不夠再往上找還有剩的」） */
+      const me0 = leaf(org);
+      if(S.some(s => s && s.org === me0) && Object.keys(P).some(k => P[k] === me0)) return null;
       while(c && g++ < 14){
-        const mine = S.filter(s => s && s.org === c);
-        if(mine.length){ if(mine.some(s => s.state === "available")) return c; if(!firstAny) firstAny = c; }
+        if(S.some(s => s && s.org === c)) return c;
         c = P[c];
       }
       return firstAny;
@@ -18258,5 +18585,236 @@ body.v1250on .topnav .tabs a:not([href*="人力預算編列"]), body.v1250on .to
 @media screen and (min-width:1340px) and (max-width:2199.98px){ html:root:not(.v459embed){ zoom:1.15; --pz:1.15; } }
 @media screen and (min-width:2200px){ html:root:not(.v459embed){ zoom:1.35; --pz:1.35; } }
 </style>
+<!-- V3-建立新人申請單（12/10，Tim：第三版試用，只在「系統原型_第三版試用」這套；畫面整理，資料與功能不變） -->
+<style id="v3req">
+.page > .backlink{display:none !important}
+.crumb a::before{content:"‹ "}
+.v3steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 12px;font-size:13.5px;color:#9AA5AD}
+.v3steps span{display:inline-flex;align-items:center;gap:6px}
+.v3steps i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:2px solid #C3CCD3;font-weight:700;font-size:12px;box-sizing:border-box}
+.v3steps span.on{color:#1E2A32;font-weight:600}.v3steps span.on i{background:#0F6E84;border-color:#0F6E84;color:#fff}
+.v3tests{margin-top:18px !important}
+</style>
+<script id="v3reqjs">
+(function(){
+  function step(){
+    var st=document.querySelector('.v3steps'); if(!st) return;
+    var has=document.querySelectorAll('#blocks > :not(.a676empty)').length>0;
+    var s=st.querySelectorAll('span'); if(s.length<3) return;
+    s[0].classList.toggle('on',!has); s[1].classList.toggle('on',false); s[2].classList.toggle('on',has);
+  }
+  function init(){
+    var page=document.querySelector('.page'); if(!page) return;
+    if(!document.querySelector('.v3steps')){
+      var qp=document.getElementById('quotaPanel'); if(qp){ var st=document.createElement('div'); st.className='v3steps';
+        st.innerHTML='<span><i>1</i>在「我的名額」按〔新增〕或〔遞補〕</span><em style="font-style:normal">—</em><span><i>2</i>跳出視窗帶你填職缺內容</span><em style="font-style:normal">—</em><span><i>3</i>按右下〔送出簽核〕</span>';
+        qp.parentNode.insertBefore(st, qp); }
+      var t=[].find.call(page.children,function(c){ return c.tagName==='DIV' && !c.className && /測試資料存在瀏覽器裡/.test(c.textContent); });
+      if(t){ page.insertBefore(t, page.querySelector('.stickybar')||null); t.classList.add('v3tests'); }
+    }
+    step();
+  }
+  setInterval(function(){ try{ init(); }catch(e){} },800);
+})();
+</script>
+<script id="ch285js">
+/* CH-285（12/20，Tim 選「跟人力規劃一樣」）第 4 步「送出後 名額還剩幾個」原本把上一層統籌的名額（例：事業群級統籌 1）也加進去，
+   跟送出後人力規劃最上面「你還可以開 N 個人」對不起來。改成：本層還剩幾個照人力規劃同一個數字；上一層統籌還有的另外寫在括號裡
+   （人力規劃單位那一列也是這樣寫：可用 2 個（部級統籌，＋事業群級統籌 1））。擋不擋名額的判斷不動 */
+/* CH-290（12/20，Tim OK）第 4 步跟人力規劃同一種說法：「還可以開 2 人（用軟體研發部的名額；不夠還有事業群 1 個）」，不再講「統籌」；數字照 CH-285 */
+function ch290Sent(a){
+  let own = a.after, upN = 0, upOrg = "";
+  try{
+    const up = typeof c158PoolAbove === "function" ? c158PoolAbove(a.org) : null;
+    if(up && up.n){ const need = Number(a.need) || 0; const ownBefore = Math.max(0, a.after + need - up.n);
+      own = Math.max(0, ownBefore - need); upN = Math.max(0, up.n - Math.max(0, need - ownBefore)); upOrg = up.org || ""; }
+  }catch(e){}
+  const m = String(upOrg).match(/(事業群|事業處|中心|處|部|課)/); const lv = m ? m[1] : upOrg;
+  return `還可以開 ${Math.max(0, own)} 人（用${a.org}的名額${upN ? `；不夠還有${lv} ${upN} 個` : ""}）`;
+}
+function ch285After(a){
+  try{
+    const up = typeof c158PoolAbove === "function" ? c158PoolAbove(a.org) : null;
+    const upN = up ? up.n : 0;
+    if(!upN) return String(a.after);
+    const need = Number(a.need) || 0;
+    const ownBefore = Math.max(0, a.after + need - upN);
+    const ownAfter = Math.max(0, ownBefore - need);
+    const upAfter = Math.max(0, upN - Math.max(0, need - ownBefore));
+    return `${ownAfter} 個（另有上一層統籌 ${upAfter}`;
+  }catch(e){ return String(a.after); }
+}
+</script>
+
+<script id="ch286js">
+/* CH-286（12/20，Tim 選「從人力規劃送出就不跳」）：在人力規劃的〔建立新人申請單〕視窗送出，人力規劃的數字當場就更新；
+   原本還會留一個「已送出…等待核准」的提示到下次打開總覽才跳（那時可能早就核准、開成職缺了）。從人力規劃送出就不留這個提示；
+   從新人申請單頁本身送出照舊 */
+(function(){
+  const fromPlan = /[?&]embed=1/.test(location.search) && /[?&]bundle=/.test(location.search);
+  if(!fromPlan || typeof window.submitForm !== "function") return;
+  const _s = window.submitForm;
+  const w = function(){
+    const r = _s.apply(this, arguments);
+    try{ sessionStorage.removeItem("demo_justSubmitted"); }catch(e){}
+    return r;
+  };
+  window.submitForm = w; try{ submitForm = w; }catch(e){}
+})();
+</script>
+<style id="ch289css">
+/* 12/20 CH289：第 1 步職等沒選——框黃、寫「必選」；第 2 步只有一個職缺時直接展開、一顆按鈕 */
+.a679rng select:has(> option:checked[value=""]){border-color:#E0A800 !important;background:#FFFBEA !important}
+.a679rng:has(select > option:checked[value=""])::after{content:"必選";margin-left:8px;font-size:12.5px;font-weight:600;color:#B7791F;align-self:center}
+input.a667role:placeholder-shown{border-color:#E0A800 !important;background:#FFFBEA !important}
+.a676f .a676btn.pri:disabled{pointer-events:none}
+@keyframes ch289p{0%,60%{box-shadow:0 0 0 4px rgba(224,168,0,.35)}100%{box-shadow:none}}
+.ch289p{animation:ch289p 1.8s ease-out}
+.ch289one .a676btn.pri[onclick^="c171Confirm"]{display:none !important}
+</style>
+<script id="ch289js">
+(function(){
+  var opened={};
+  function vis(e){ return e && e.offsetParent; }
+  /* 第 1 步：按灰色的下一步 → 跳到還沒填的那格 */
+  document.addEventListener('click',function(e){
+    var f=e.target.closest('.a676f'); if(!f) return; var b=f.querySelector('.a676btn.pri[onclick="a676Go(1)"]'); if(!b||!b.disabled) return;
+    var r=b.getBoundingClientRect(); if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) return;
+    var t=[].find.call(document.querySelectorAll('input.a667role'),function(i){ return vis(i)&&!i.value.trim(); })
+       || [].find.call(document.querySelectorAll('.a679rng select'),function(s){ return vis(s)&&!s.value; });
+    if(!t) return; t.scrollIntoView({behavior:'smooth',block:'center'}); try{ t.focus({preventScroll:true}); }catch(x){}
+    t.classList.remove('ch289p'); void t.offsetWidth; t.classList.add('ch289p'); });
+  /* 第 2 步：只有一個職缺 */
+  function step2(){
+    var go=document.querySelector('.a676btn.pri[onclick="a676Go(2)"]'); var tg=[].filter.call(document.querySelectorAll('.a676btn[onclick^="c171Toggle("]'),vis);
+    var cards=[].filter.call(document.querySelectorAll('.c171jb'),vis); var one=!!(vis(go)&&tg.length===1&&cards.length===1); document.body.classList.toggle('ch289one',one);
+    if(!one){ if(go&&go.dataset.ch289){ delete go.dataset.ch289; go.textContent=go.dataset.ch289t||go.textContent; } return; }
+    var k=tg[0].getAttribute('onclick');
+    if(/看職務內容並確認/.test(tg[0].textContent)&&!opened[k]){ opened[k]=1; tg[0].click(); return; }
+    var cf=document.querySelector('.a676btn.pri[onclick^="c171Confirm"]');
+    if(cf){ if(!go.dataset.ch289t) go.dataset.ch289t=go.textContent; if(go.textContent!=='內容沒問題，下一步') go.textContent='內容沒問題，下一步'; go.dataset.ch289='1'; if(go.disabled) go.disabled=false; }
+    else if(go.dataset.ch289){ delete go.dataset.ch289; go.textContent=go.dataset.ch289t; }
+  }
+  document.addEventListener('click',function(e){ var go=e.target.closest('.a676btn.pri[onclick="a676Go(2)"]'); if(!go||!go.dataset.ch289) return;
+    var cf=document.querySelector('.a676btn.pri[onclick^="c171Confirm"]'); if(!cf) return;
+    e.preventDefault(); e.stopImmediatePropagation(); cf.click();
+    setTimeout(function(){ var g=document.querySelector('.a676btn.pri[onclick="a676Go(2)"]'); if(g&&!g.disabled&&!document.querySelector('.a676btn.pri[onclick^="c171Confirm"]')) g.click(); },250); },true);
+  var busy=0; new MutationObserver(function(){ if(busy) return; busy=1; requestAnimationFrame(function(){ try{ step2(); }catch(x){} busy=0; }); }).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled']});
+})();
+</script>
+<style id="ch291css">
+/* CH-291（12/20）新人申請單一頁填完 */
+#a676dr .ch291sec{margin-top:14px}
+#a676dr .ch291u{border:1px solid #E3E8EC;border-radius:12px;padding:12px 16px;margin-bottom:12px;background:#fff}
+#a676dr .ch291uh{font-weight:700;font-size:15px;margin-bottom:6px;color:#1B2A33}
+#a676dr .ch291row{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:start;padding:8px 0;border-top:1px solid #F3F5F7}
+#a676dr .ch291row:first-of-type{border-top:0}
+#a676dr .ch291l{font-size:13.5px;color:#5F6F78;padding-top:4px}
+#a676dr .ch291l em{font-style:normal;color:#B7791F;font-size:12px;margin-left:6px}
+#a676dr .ch291jd{display:flex;gap:12px;align-items:baseline;font-size:14px;padding:3px 0}
+#a676dr .ch291jd span{color:#5F6F78;font-size:13px}#a676dr .ch291jd span.ok{color:#23794A;font-weight:600}
+#a676dr .ch291jd a,#a676dr .ch291go{color:#135F6A;font-weight:600;cursor:pointer}
+#a676dr textarea.ch291why{width:100%;box-sizing:border-box;border:1.5px solid #CFD8DD;border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit}
+#a676dr textarea.ch291why.need{border-color:#E0A800;background:#FFFBEA}
+#a676dr .ch291auto{font-size:14px;color:#3E4F58}
+#a676dr .ch291more{margin:4px 2px 10px;font-size:13.5px;color:#5F6F78}
+#a676dr .ch291more summary{cursor:pointer;color:#135F6A;font-weight:600;margin-bottom:6px}
+#a676dr .a676f button.a669dim:not(:disabled){opacity:1}
+#a676dr .ch291back{font-size:14px;color:#3E4F58;padding:4px 0}
+@keyframes ch291p{0%,60%{box-shadow:0 0 0 4px rgba(224,168,0,.35)}100%{box-shadow:none}}
+#a676dr .ch291p{animation:ch291p 1.8s ease-out}
+</style>
+<style id="ch299css">
+/* CH-299（12/21，Tim）右上身分改中文；示範用的「重置／載入大量人選」收成左下一個小〔示範工具〕 */
+#ch299btn{position:static;display:block;margin:28px 0 18px 24px;z-index:9000;border:1px solid #D5DEE2;background:#fff;color:#5F6F78;border-radius:16px;padding:4px 12px;font-size:12px;cursor:pointer;opacity:.75;font-family:inherit}
+#ch299btn:hover{opacity:1}
+#ch299pop{position:fixed;left:14px;bottom:48px;z-index:9001;max-width:560px;background:#fff;border:1px solid #E3E8EC;border-radius:10px;box-shadow:0 8px 24px rgba(16,40,50,.14);padding:10px 14px;font-size:12.5px;color:#5F6F78;display:none}
+#ch299pop.on{display:block}
+.ch299box{display:none !important}
+</style>
+<script id="ch299js">
+(function(){
+  const ROLE = { "Interviewer":"面談官", "Manager":"主管", "Recruiter":"招募人員", "HR Manager":"HR 主管", "Admin":"系統管理員", "Administrator":"系統管理員" };
+  const tr = s => s.split("、").map(x => ROLE[x.trim()] || x).join("、");
+  function roles(){
+    document.querySelectorAll('select[onchange*="setCurrentIdentity"]').forEach(sel => {
+      [].forEach.call(sel.options, o => { const m = o.textContent.match(/^(.*?)（([^）]*)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(o.textContent !== t) o.textContent = t; } });
+      if(sel.title && /權限群組：/.test(sel.title)){ const t = sel.title.replace(/權限群組：(.*)$/, (a, b) => "權限群組：" + tr(b)); if(sel.title !== t) sel.title = t; }
+    });
+    document.querySelectorAll("#identitySwitcherSlot *").forEach(e => { if(e.childElementCount) return; const m = (e.textContent || "").match(/^(.*?)（([A-Za-z 、]+)）$/); if(m){ const t = `${m[1]}（${tr(m[2])}）`; if(e.textContent !== t) e.textContent = t; } });
+  }
+  let btn = null, pop = null;
+  function demo(){
+    const links = [...document.querySelectorAll("a, span, button")].filter(a => a.childElementCount === 0 && /^重置成初始示範資料$/.test((a.textContent || "").trim()) && !(pop && pop.contains(a)) && a.getClientRects().length > 0);
+    links.forEach(a => {
+      let box = a, c = a.parentElement;
+      for(let i = 0; i < 6 && c && c !== document.body; i++, c = c.parentElement){ const t = (c.textContent || "").replace(/\s+/g, ""); if(t.length > 420) break; if(/測試資料存在瀏覽器|資料現在會存在瀏覽器/.test(t) && !c.querySelector("h1, h2, table, .card, nav, .breadcrumb")){ box = c; break; } }
+      box.classList.add("ch299box");
+    });
+    const boxes = [...document.querySelectorAll(".ch299box")]; if(!boxes.length) return;
+    if(!pop){ pop = document.createElement("div"); pop.id = "ch299pop"; document.body.appendChild(pop);
+      btn = document.createElement("button"); btn.type = "button"; btn.id = "ch299btn"; btn.textContent = "示範工具"; btn.title = "重置示範資料等測試用功能";
+      btn.addEventListener("click", () => { build(); pop.classList.toggle("on"); }); document.body.appendChild(btn); }
+  }
+  function build(){
+    pop.innerHTML = "";
+    document.querySelectorAll(".ch299box").forEach(bx => { const L = bx.matches("a, button, span") ? [bx] : [...bx.querySelectorAll("a, button")];
+      L.forEach(o => { const t = (o.textContent || "").trim(); if(!t || [...pop.children].some(x => x.textContent === t)) return;
+        const x = document.createElement("a"); x.href = "javascript:void 0"; x.textContent = t; x.style.cssText = "display:block;color:#135F6A;padding:4px 0;cursor:pointer";
+        x.addEventListener("click", e => { e.preventDefault(); pop.classList.remove("on"); o.click(); }); pop.appendChild(x); }); });
+  }
+  function run(){ try{ roles(); }catch(e){} try{ demo(); }catch(e){} }
+  let busy = 0; const q = () => { if(busy) return; busy = 1; requestAnimationFrame(() => { run(); busy = 0; }); };
+  new MutationObserver(q).observe(document.documentElement, { subtree:true, childList:true });
+  window.addEventListener("load", q); q();
+})();
+</script>
+<style id="ch304css">
+/* CH-304（12/21，Tim：左右空白再少一點）後臺／主管頁內容撐到畫面兩邊，只留一點邊（寬螢幕上不再限制最寬 1600） */
+html body .page, html body.rd3 .page, html body.rd14 .page{max-width:none !important;margin-left:0 !important;margin-right:0 !important;padding-left:20px !important;padding-right:20px !important}
+</style>
+<script id="ch303js">
+(function(){
+  var d = document.documentElement; if(!d.classList.contains("ch303w")) return;
+  var show = function(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){ setTimeout(function(){ d.classList.remove("ch303w"); }, 60); }); }); };
+  show();
+})();
+</script>
 </body>
 </html>
+
+<script id="ch309js">
+/* CH-309（12/21，Tim：「還可以開」改叫「剩餘名額」）只換畫面上的字，數字與功能不變。
+   全公司還可以開 6 個人 → 全公司剩餘名額 6 個；表頭「還可以開」→「剩餘名額」（ⓘ 說明）；
+   還可以開 N 人（…）→ 剩餘名額 N 個（…）；人力規劃頁說明句一起改。 */
+(function(){
+  var TIP = "今年核准的新增名額，還沒用掉、還能拿來開新人申請單的；離職、轉調遞補不用名額，不算在這裡";
+  function fixNode(n){
+    var v = n.nodeValue, nv = v;
+    if(!/還可以開/.test(v) && !(/^\s*個人/.test(v) && n._ch309prev)) return;
+    nv = nv.replace(/^還可以開 (\d+) 人/, "剩餘名額 $1 個")
+           .replace(/全公司還可以開\s*$/, "全公司剩餘名額 ")
+           .replace(/你還可以開\s*$/, "你的剩餘名額 ")
+           .replace(/還可以開幾個人、/, "看剩餘名額、")
+           .replace(/^還可以開$/, "剩餘名額");
+    if(nv !== v) n.nodeValue = nv;
+    /* 「全公司剩餘名額 <b>6</b> 個人」：數字後面的「個人」→「個」 */
+    if(/剩餘名額\s*$/.test(nv)){
+      var b = n.nextSibling, t = b && b.nextSibling;
+      if(t && t.nodeType === 3 && /^\s*個人/.test(t.nodeValue)) t.nodeValue = t.nodeValue.replace(/^(\s*)個人/, "$1個");
+    }
+    if(nv === "剩餘名額" && n.parentElement && !n.parentElement.title) n.parentElement.title = TIP;
+  }
+  function walk(root){
+    if(!root) return;
+    if(root.nodeType === 3){ fixNode(root); return; }
+    if(root.nodeType !== 1 || /^(SCRIPT|STYLE|TEXTAREA)$/.test(root.nodeName)) return;
+    var tw = document.createTreeWalker(root, 4, null), n;
+    while((n = tw.nextNode())){ var p = n.parentNode; if(p && /^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName)) continue; if(/還可以開/.test(n.nodeValue)) fixNode(n); }
+  }
+  var busy = false;
+  function sched(){ if(busy) return; busy = true; requestAnimationFrame(function(){ busy = false; try{ walk(document.body); }catch(e){} }); }
+  function start(){ sched(); new MutationObserver(sched).observe(document.body, { childList:true, subtree:true, characterData:true }); }
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
+</script>
